@@ -1,0 +1,331 @@
+// Payment pages: admin-built public pages that collect money through the
+// payment gateway (events, picnics, dues, donations). Prices are always taken
+// from the page as stored, never from the browser.
+import { randomBytes } from "crypto";
+import { prisma } from "@/lib/prisma";
+import type { PagePayment, PaymentPage, Prisma } from "@/lib/generated/prisma";
+import { ApiError } from "@/lib/server/http/errors";
+import { logger } from "@/lib/server/logger";
+import { sendMail } from "@/lib/server/mail/mailer";
+import { getActiveGateway } from "@/features/payment/gateway";
+import { createCheckout, type ValidatedPayment } from "@/features/payment/sslcommerz";
+import { formatPaymentRef, type PayField, type PayOption, type PayPageClosedReason } from "@/lib/shared/paypage";
+import type { PagePaymentDto, PayPageDto, PayPageStats, PublicPayPageDto } from "@/types/api";
+import type { SavePayPageInput, SubmitPayPageInput } from "./schema";
+
+/** Transaction ids of page payments start with this, so gateway callbacks can tell them from membership fees. */
+const TRAN_PREFIX = "PG";
+export const isPagePaymentTran = (tranId: string | null | undefined) => Boolean(tranId && tranId.startsWith(TRAN_PREFIX));
+
+const iso = (d: Date | null) => (d ? d.toISOString() : null);
+const optionsOf = (p: PaymentPage) => (Array.isArray(p.options) ? (p.options as unknown as PayOption[]) : []);
+const fieldsOf = (p: PaymentPage) => (Array.isArray(p.fields) ? (p.fields as unknown as PayField[]) : []);
+
+// ---------------------------------------------------------------------------
+// Mapping
+
+export function toPayPageDto(p: PaymentPage, stats?: PayPageStats): PayPageDto {
+  const s = stats ?? { paidCount: 0, paidQuantity: 0, paidAmount: 0 };
+  const state = !p.isOpen ? "off" : p.closesAt && p.closesAt.getTime() < Date.now() ? "deadline" : p.maxQuantity !== null && s.paidQuantity >= p.maxQuantity ? "full" : "open";
+  return {
+    id: p.id,
+    slug: p.slug,
+    title: p.title,
+    coverImage: p.coverImage ?? null,
+    description: p.description,
+    options: optionsOf(p),
+    fields: fieldsOf(p),
+    allowQuantity: p.allowQuantity,
+    membersOnly: p.membersOnly,
+    isOpen: p.isOpen,
+    closesAt: iso(p.closesAt),
+    maxQuantity: p.maxQuantity ?? null,
+    thankYou: p.thankYou,
+    createdAt: p.createdAt.toISOString(),
+    updatedAt: p.updatedAt.toISOString(),
+    stats: s,
+    state,
+  };
+}
+
+type Item = { optionId: string; label: string; amount: number; qty: number };
+type Answer = { fieldId: string; label: string; value: string };
+
+export function toPagePaymentDto(x: PagePayment): PagePaymentDto {
+  return {
+    id: x.id,
+    ref: x.ref ?? "",
+    name: x.name,
+    phone: x.phone,
+    email: x.email ?? null,
+    memberId: x.memberId ?? null,
+    items: (Array.isArray(x.items) ? (x.items as unknown as Item[]) : []).map(i => ({ label: i.label, amount: i.amount, qty: i.qty })),
+    answers: (Array.isArray(x.answers) ? (x.answers as unknown as Answer[]) : []).map(a => ({ label: a.label, value: a.value })),
+    quantity: x.quantity,
+    amount: x.amount,
+    status: x.status,
+    tranId: x.tranId ?? null,
+    channel: x.channel ?? null,
+    paidAt: iso(x.paidAt),
+    createdAt: x.createdAt.toISOString(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Dashboard
+
+async function statsFor(pageIds: number[]): Promise<Map<number, PayPageStats>> {
+  const rows = await prisma.pagePayment.groupBy({
+    by: ["pageId"],
+    where: { pageId: { in: pageIds }, status: "PAID" },
+    _count: { _all: true },
+    _sum: { quantity: true, amount: true },
+  });
+  return new Map(rows.map(r => [r.pageId, { paidCount: r._count._all, paidQuantity: r._sum.quantity ?? 0, paidAmount: r._sum.amount ?? 0 }]));
+}
+
+export async function listPayPages(): Promise<PayPageDto[]> {
+  const pages = await prisma.paymentPage.findMany({ orderBy: { createdAt: "desc" } });
+  const stats = await statsFor(pages.map(p => p.id));
+  return pages.map(p => toPayPageDto(p, stats.get(p.id)));
+}
+
+export async function getPayPage(id: number): Promise<PayPageDto> {
+  const page = await prisma.paymentPage.findUnique({ where: { id } });
+  if (!page) throw ApiError.notFound("Payment page not found");
+  return toPayPageDto(page, (await statsFor([id])).get(id));
+}
+
+function pageData(input: SavePayPageInput) {
+  return {
+    slug: input.slug,
+    title: input.title,
+    coverImage: input.coverImage ?? null,
+    description: input.description,
+    options: input.options as unknown as Prisma.InputJsonValue,
+    fields: input.fields as unknown as Prisma.InputJsonValue,
+    allowQuantity: input.allowQuantity,
+    membersOnly: input.membersOnly,
+    isOpen: input.isOpen,
+    closesAt: input.closesAt,
+    maxQuantity: input.maxQuantity,
+    thankYou: input.thankYou,
+  };
+}
+
+async function assertSlugFree(slug: string, exceptId?: number) {
+  const taken = await prisma.paymentPage.findUnique({ where: { slug }, select: { id: true } });
+  if (taken && taken.id !== exceptId) throw ApiError.conflict(`Another payment page already uses the link name "${slug}".`);
+}
+
+export async function createPayPage(input: SavePayPageInput, createdById: number): Promise<PayPageDto> {
+  await assertSlugFree(input.slug);
+  const page = await prisma.paymentPage.create({ data: { ...pageData(input), createdById } });
+  return toPayPageDto(page);
+}
+
+export async function updatePayPage(id: number, input: SavePayPageInput): Promise<PayPageDto> {
+  if (!(await prisma.paymentPage.findUnique({ where: { id }, select: { id: true } }))) throw ApiError.notFound("Payment page not found");
+  await assertSlugFree(input.slug, id);
+  await prisma.paymentPage.update({ where: { id }, data: pageData(input) });
+  return getPayPage(id);
+}
+
+/** Pages that already took a submission are kept for the record: close them instead. */
+export async function deletePayPage(id: number): Promise<void> {
+  const used = await prisma.pagePayment.count({ where: { pageId: id } });
+  if (used > 0) throw ApiError.conflict("This page already has payments or submissions, so it can't be deleted. Switch it off instead.");
+  await prisma.paymentPage.delete({ where: { id } });
+}
+
+export async function listPagePayments(pageId: number): Promise<PagePaymentDto[]> {
+  const rows = await prisma.pagePayment.findMany({ where: { pageId }, orderBy: { createdAt: "desc" }, take: 2000 });
+  return rows.map(toPagePaymentDto);
+}
+
+// ---------------------------------------------------------------------------
+// Public page
+
+async function paidQuantity(pageId: number): Promise<number> {
+  const r = await prisma.pagePayment.aggregate({ where: { pageId, status: "PAID" }, _sum: { quantity: true } });
+  return r._sum.quantity ?? 0;
+}
+
+async function availability(page: PaymentPage): Promise<{ closedReason: PayPageClosedReason; spotsLeft: number | null }> {
+  const spotsLeft = page.maxQuantity === null ? null : Math.max(0, page.maxQuantity - (await paidQuantity(page.id)));
+  let closedReason: PayPageClosedReason = null;
+  if (!page.isOpen) closedReason = "closed";
+  else if (page.closesAt && page.closesAt.getTime() < Date.now()) closedReason = "deadline";
+  else if (spotsLeft === 0) closedReason = "full";
+  else if (!(await getActiveGateway())) closedReason = "gateway";
+  return { closedReason, spotsLeft };
+}
+
+export async function getPublicPayPage(slug: string): Promise<PublicPayPageDto> {
+  const page = await prisma.paymentPage.findUnique({ where: { slug } });
+  if (!page) throw ApiError.notFound("This page does not exist.");
+  const { closedReason, spotsLeft } = await availability(page);
+  return {
+    slug: page.slug,
+    title: page.title,
+    coverImage: page.coverImage ?? null,
+    description: page.description,
+    options: optionsOf(page),
+    fields: fieldsOf(page),
+    allowQuantity: page.allowQuantity,
+    membersOnly: page.membersOnly,
+    closesAt: iso(page.closesAt),
+    closedReason,
+    spotsLeft,
+  };
+}
+
+const CLOSED_MESSAGE: Record<Exclude<PayPageClosedReason, null>, string> = {
+  closed: "This page is not taking payments right now.",
+  deadline: "The last date for this has passed.",
+  full: "All places are taken.",
+  gateway: "Online payment is not available right now. Please try again later.",
+};
+
+function newTranId(paymentId: number): string {
+  return `${TRAN_PREFIX}${paymentId}T${Date.now().toString(36)}${randomBytes(3).toString("hex")}`.toUpperCase();
+}
+
+/**
+ * Work out what a submission costs and check its answers, from the page as
+ * stored (prices never come from the browser). Throws a 400 with a message
+ * the visitor can act on.
+ */
+export function pricePayment(page: PaymentPage, input: SubmitPayPageInput, spotsLeft: number | null): { items: Item[]; answers: Answer[]; quantity: number; amount: number } {
+  // Price the request from the stored options.
+  const options = optionsOf(page);
+  const requested = page.allowQuantity ? input.items : input.items.slice(0, 1).map(i => ({ ...i, qty: 1 }));
+  const items: Item[] = [];
+  for (const r of requested) {
+    const opt = options.find(o => o.id === r.optionId);
+    if (!opt) throw ApiError.badRequest("One of the chosen options is no longer available. Please reload the page.");
+    if (items.some(i => i.optionId === opt.id)) throw ApiError.badRequest("An option was chosen twice.");
+    items.push({ optionId: opt.id, label: opt.label, amount: opt.amount, qty: r.qty });
+  }
+  const quantity = items.reduce((n, i) => n + i.qty, 0);
+  const amount = items.reduce((n, i) => n + i.qty * i.amount, 0);
+  if (spotsLeft !== null && quantity > spotsLeft) throw ApiError.badRequest(`Only ${spotsLeft} place${spotsLeft === 1 ? "" : "s"} left.`);
+
+  // The page's own questions.
+  const answers: Answer[] = [];
+  for (const f of fieldsOf(page)) {
+    const value = (input.answers[f.id] ?? "").trim();
+    if (!value) {
+      if (f.required) throw ApiError.badRequest(`${f.label} is required.`);
+      continue;
+    }
+    if (f.type === "select" && !f.choices.includes(value)) throw ApiError.badRequest(`Choose one of the options for ${f.label}.`);
+    if (f.type === "number" && !/^-?\d+(\.\d+)?$/.test(value)) throw ApiError.badRequest(`${f.label} must be a number.`);
+    if (f.type === "phone" && value.replace(/\D/g, "").length < 10) throw ApiError.badRequest(`${f.label} must be a valid phone number.`);
+    answers.push({ fieldId: f.id, label: f.label, value });
+  }
+  return { items, answers, quantity, amount };
+}
+
+/**
+ * Save a visitor's submission (unpaid) and open a gateway checkout for it.
+ * Returns the gateway URL to send them to.
+ */
+export async function submitPayPage(
+  slug: string,
+  input: SubmitPayPageInput,
+  member: { id: number } | null,
+  origin: string,
+  siteName: string
+): Promise<{ paymentUrl: string; ref: string }> {
+  const page = await prisma.paymentPage.findUnique({ where: { slug } });
+  if (!page) throw ApiError.notFound("This page does not exist.");
+  const { closedReason, spotsLeft } = await availability(page);
+  if (closedReason) throw ApiError.forbidden(CLOSED_MESSAGE[closedReason]);
+  if (page.membersOnly && !member) throw ApiError.unauthorized("Please log in as a member to pay for this.");
+
+  const { items, answers, quantity, amount } = pricePayment(page, input, spotsLeft);
+
+  const gw = await getActiveGateway();
+  if (!gw) throw ApiError.forbidden(CLOSED_MESSAGE.gateway);
+
+  const created = await prisma.pagePayment.create({
+    data: {
+      pageId: page.id,
+      name: input.name,
+      phone: input.phone,
+      email: input.email,
+      memberId: member?.id ?? null,
+      items: items as unknown as Prisma.InputJsonValue,
+      answers: answers as unknown as Prisma.InputJsonValue,
+      quantity,
+      amount,
+    },
+  });
+  const ref = formatPaymentRef(created.id, created.createdAt);
+  const tranId = newTranId(created.id);
+  await prisma.pagePayment.update({ where: { id: created.id }, data: { ref, tranId } });
+
+  const cb = `${origin}/api/payments/sslcommerz`;
+  const paymentUrl = await createCheckout(gw, {
+    tranId,
+    amount,
+    productName: `${siteName}: ${page.title}`.slice(0, 250),
+    customer: { name: input.name, email: input.email ?? "no-reply@example.com", phone: input.phone, address: "Purbachal" },
+    urls: { success: `${cb}/success`, fail: `${cb}/fail`, cancel: `${cb}/cancel`, ipn: `${cb}/ipn` },
+    ref,
+  });
+  return { paymentUrl, ref };
+}
+
+// ---------------------------------------------------------------------------
+// Gateway callbacks
+
+export type PagePaymentOutcome = { payment: PagePayment | null; slug: string | null; paid: boolean };
+
+/** Record a gateway-validated payment. Safe to call twice (success redirect + IPN). */
+export async function confirmPagePayment(v: ValidatedPayment, siteName: string): Promise<PagePaymentOutcome> {
+  const payment = await prisma.pagePayment.findUnique({ where: { tranId: v.tranId }, include: { page: true } });
+  if (!payment) {
+    logger.warn("Page payment for an unknown transaction", { tranId: v.tranId });
+    return { payment: null, slug: null, paid: false };
+  }
+  const slug = payment.page.slug;
+  if (payment.status === "PAID") return { payment, slug, paid: true };
+  if (v.currency !== "BDT" || v.amount + 0.001 < payment.amount) {
+    logger.warn("Page payment amount mismatch", { paymentId: payment.id, amount: v.amount, expected: payment.amount, currency: v.currency });
+    return { payment, slug, paid: false };
+  }
+  const res = await prisma.pagePayment.updateMany({
+    where: { id: payment.id, status: { not: "PAID" } },
+    data: { status: "PAID", valId: v.valId, channel: v.channel || null, paidAt: new Date() },
+  });
+  if (res.count === 1 && payment.email) {
+    const items = (payment.items as unknown as Item[]).map(i => `${i.label} × ${i.qty}`).join(", ");
+    await sendMail({
+      to: payment.email,
+      subject: `Payment received: ${payment.page.title}`,
+      html: `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#12241D;max-width:520px"><p>Dear ${escapeHtml(payment.name)},</p><p>We received your payment of <b>BDT ${payment.amount.toLocaleString("en-IN")}</b> for <b>${escapeHtml(payment.page.title)}</b> (${escapeHtml(items)}).</p><p>Your reference number is <b>${escapeHtml(payment.ref ?? "")}</b>. Please keep it.</p><p>${escapeHtml(payment.page.thankYou)}</p><p>${escapeHtml(siteName)}</p></div>`,
+      text: `Dear ${payment.name},\n\nWe received your payment of BDT ${payment.amount} for ${payment.page.title} (${items}).\nReference: ${payment.ref}\n\n${payment.page.thankYou}\n\n${siteName}`,
+    }).catch(err => logger.error("Page payment email failed", { paymentId: payment.id, error: String(err) }));
+  }
+  return { payment, slug, paid: true };
+}
+
+export async function markPagePaymentFailed(tranId: string): Promise<PagePaymentOutcome> {
+  const payment = await prisma.pagePayment.findUnique({ where: { tranId }, include: { page: true } });
+  if (!payment) return { payment: null, slug: null, paid: false };
+  if (payment.status !== "PAID") await prisma.pagePayment.update({ where: { id: payment.id }, data: { status: "FAILED" } });
+  return { payment, slug: payment.page.slug, paid: payment.status === "PAID" };
+}
+
+/** What the result page shows for a reference (after the gateway sends the visitor back). */
+export async function getPaymentReceipt(ref: string): Promise<{ title: string; slug: string; thankYou: string; amount: number; status: PagePayment["status"] } | null> {
+  const payment = await prisma.pagePayment.findUnique({ where: { ref }, include: { page: true } });
+  if (!payment) return null;
+  return { title: payment.page.title, slug: payment.page.slug, thankYou: payment.page.thankYou, amount: payment.amount, status: payment.status };
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}

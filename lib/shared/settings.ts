@@ -12,6 +12,13 @@ export type HeroSlide = { src: string; alt: string };
 /** "scenes" = the 20 animated neighbourhood illustrations; "photos" = the slides below. */
 export type HeroStyle = "scenes" | "photos";
 export const HERO_STYLES: readonly HeroStyle[] = ["scenes", "photos"];
+/** How the hero advertisement image draws attention: still, blinking, or a pulsing glow. */
+export type HeroAdEffect = "none" | "blink" | "flash";
+export const HERO_AD_EFFECTS: Array<{ value: HeroAdEffect; label: string }> = [
+  { value: "none", label: "No effect (still image)" },
+  { value: "blink", label: "Blink (fades in and out)" },
+  { value: "flash", label: "Flash (pulsing glow)" },
+];
 export type TitledItem = { title: string; body: string };
 /** A figure in the band under the hero, e.g. { value: "30", label: "Planned sectors", note: "in Purbachal New Town" }. */
 export type StatItem = { value: string; label: string; note: string };
@@ -71,6 +78,12 @@ export type SiteSettings = {
     heroPrimaryLabel: string;
     heroSecondaryLabel: string;
     heroStyle: HeroStyle;
+    /** Promotional image shown over the hero (PNG/JPEG; empty = none), e.g. an event poster. */
+    heroAdImage: string;
+    heroAdAlt: string;
+    /** Where a click on the image goes (optional): a page path or https:// link. */
+    heroAdLink: string;
+    heroAdEffect: HeroAdEffect;
     slides: HeroSlide[];
     /** Figures under the hero (hidden when empty). */
     stats: StatItem[];
@@ -133,6 +146,10 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
     heroPrimaryLabel: "Become a member",
     heroSecondaryLabel: "Member login",
     heroStyle: "scenes",
+    heroAdImage: "",
+    heroAdAlt: "",
+    heroAdLink: "",
+    heroAdEffect: "none",
     slides: [
       {
         src: "https://www.hellopurbachal.com/wp-content/uploads/2022/08/Purbachal-300-ft-lake-road.jpg",

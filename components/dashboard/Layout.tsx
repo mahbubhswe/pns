@@ -47,6 +47,7 @@ import TuneRounded from "@mui/icons-material/TuneRounded";
 import WebRounded from "@mui/icons-material/WebRounded";
 import SupervisorAccountRounded from "@mui/icons-material/SupervisorAccountRounded";
 import LanguageRounded from "@mui/icons-material/LanguageRounded";
+import PaymentsRounded from "@mui/icons-material/PaymentsRounded";
 import SettingsRounded from "@mui/icons-material/SettingsRounded";
 import SidebarSection from "@/components/dashboard/SidebarSection";
 import Diversity3Rounded from "@mui/icons-material/Diversity3Rounded";
@@ -88,6 +89,7 @@ export const navGroups: Array<{ title: string; icon: React.ReactNode; items: Nav
       { label: "Posts", href: "/dashboard/posts", icon: <ArticleRounded />, perm: ["posts.view", "posts.manage"] },
       { label: "Committee", href: "/dashboard/committee", icon: <Diversity3Rounded />, perm: "committee.manage" },
       { label: "Documents", href: "/dashboard/documents", icon: <FolderRounded />, perm: "documents.manage" },
+      { label: "Payment pages", href: "/dashboard/pay-pages", icon: <PaymentsRounded />, perm: "paypages.manage" },
       { label: "Registration guideline", href: "/dashboard/add-preview", icon: <PictureAsPdfRounded />, perm: "guideline.manage" },
     ],
   },

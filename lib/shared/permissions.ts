@@ -20,6 +20,7 @@ export const PERMISSIONS = [
   { key: "guideline.manage", group: "Content", label: "Upload registration guideline PDF" },
   { key: "committee.manage", group: "Content", label: "Manage the executive committee page" },
   { key: "documents.manage", group: "Content", label: "Upload & manage society documents" },
+  { key: "paypages.manage", group: "Content", label: "Create payment pages (events, dues) & see who paid" },
   { key: "settings.manage", group: "Content", label: "Edit site settings & landing page" },
 
   { key: "accounting.view", group: "Accounting", label: "View accounts overview & vouchers" },

@@ -276,6 +276,20 @@ display (`features/post/sanitize.ts`).
   Links are JWTs bound to the current password hash, so they work once.
 - `/track` answers application + payment status for a matching reference and phone.
 
+## Payment pages (admin-built collection pages)
+
+- `features/paypage`: an admin builds a page (Dashboard → Website → Payment
+  pages, permission `paypages.manage`) with a title, details, price options,
+  extra form questions, a deadline and a limit. It is public at `/pay/<slug>`.
+- A submission is saved as a `PagePayment` (`UNPAID`), priced on the server by
+  `pricePayment` from the stored options (the browser never sends prices), then
+  sent to the same SSLCommerz gateway as membership fees.
+- Gateway callbacks (`/api/payments/sslcommerz/*`) tell the two apart by the
+  transaction id (`PG…` = payment page) and confirm with the gateway's
+  validation API; payers land on `/pay/result`, which shows the stored status.
+- The home-page hero advertisement (`home.heroAdImage`, optional blink/flash)
+  can link to a payment page via "Link when clicked".
+
 ## File storage
 
 All uploads go through `persistUpload`. Locally files land in

@@ -33,11 +33,13 @@ import EditorSection, { EditorSections } from "@/components/dashboard/settings/E
 import { apiGet, apiPatch, errorMessage } from "@/lib/api";
 import {
   DEFAULT_SITE_SETTINGS,
+  HERO_AD_EFFECTS,
   HOME_BLOCKS,
   HOME_PLACEHOLDERS,
   type FaqItem,
   type GalleryItem,
   type HeroSlide,
+  type HeroAdEffect,
   type HeroStyle,
   type SiteSettings,
   type StatItem,
@@ -259,6 +261,34 @@ export default function SettingsEditor({ mode }: { mode: SettingsMode }) {
                       <MenuItem value="scenes">Animated neighbourhood scenes</MenuItem>
                       <MenuItem value="photos">Photo slides</MenuItem>
                     </TextField>
+                    <Divider />
+                    {/* Advertisement image over the hero (e.g. an event poster) */}
+                    <TextField
+                      label="Advertisement image (PNG or JPEG, optional)"
+                      value={form.home.heroAdImage}
+                      onChange={text("home", "heroAdImage")}
+                      fullWidth
+                      helperText="Shown on top of the hero, e.g. an event poster. A PNG with a transparent background looks best. Clear the box to remove it."
+                      InputProps={{ endAdornment: <ImageUploadButton onUploaded={update("home", "heroAdImage")} onError={showError} /> }}
+                    />
+                    <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+                      <TextField
+                        select
+                        label="Attention effect"
+                        value={form.home.heroAdEffect}
+                        onChange={e => update("home", "heroAdEffect")(e.target.value as HeroAdEffect)}
+                        fullWidth
+                        helperText="Blink and flash are slow and gentle, and stay still for visitors who turned animations off."
+                      >
+                        {HERO_AD_EFFECTS.map(o => (
+                          <MenuItem key={o.value} value={o.value}>
+                            {o.label}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                      <TextField label="Link when clicked (optional)" value={form.home.heroAdLink} onChange={text("home", "heroAdLink")} fullWidth placeholder="/news/12 or https://…" />
+                    </Stack>
+                    <TextField label="Image description (for screen readers)" value={form.home.heroAdAlt} onChange={text("home", "heroAdAlt")} fullWidth placeholder="e.g. Milonmela 2027, 6 February at Purbachal Club" />
                     <Divider />
                     <ListEditor<HeroSlide>
                       title="Background slides"

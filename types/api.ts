@@ -16,6 +16,7 @@ import type {
   PaymentStatus,
 } from "@/lib/shared/membership";
 import type { SiteSettings } from "@/lib/shared/settings";
+import type { PayField, PayOption, PayPageClosedReason } from "@/lib/shared/paypage";
 import type { PostAudience } from "@/lib/shared/posts";
 
 // ---------------------------------------------------------------------------
@@ -476,3 +477,61 @@ export type SiteDocumentDto = {
 };
 export type DocumentsListResponse = { documents: SiteDocumentDto[] };
 export type DocumentMutationResponse = OkResponse & { document: SiteDocumentDto };
+
+// ---- Payment pages (admin-built collection pages) ----
+export type PayPageStats = { paidCount: number; paidQuantity: number; paidAmount: number };
+export type PayPageDto = {
+  id: number;
+  slug: string;
+  title: string;
+  coverImage: string | null;
+  description: string;
+  options: PayOption[];
+  fields: PayField[];
+  allowQuantity: boolean;
+  membersOnly: boolean;
+  isOpen: boolean;
+  closesAt: string | null;
+  maxQuantity: number | null;
+  thankYou: string;
+  createdAt: string;
+  updatedAt: string;
+  stats: PayPageStats;
+  /** Worked out on the server: taking payments, switched off, past its date, or sold out. */
+  state: "open" | "off" | "deadline" | "full";
+};
+/** What a visitor's browser gets: no internal ids or totals. */
+export type PublicPayPageDto = {
+  slug: string;
+  title: string;
+  coverImage: string | null;
+  description: string;
+  options: PayOption[];
+  fields: PayField[];
+  allowQuantity: boolean;
+  membersOnly: boolean;
+  closesAt: string | null;
+  closedReason: PayPageClosedReason;
+  spotsLeft: number | null;
+};
+export type PagePaymentDto = {
+  id: number;
+  ref: string;
+  name: string;
+  phone: string;
+  email: string | null;
+  memberId: number | null;
+  items: Array<{ label: string; amount: number; qty: number }>;
+  answers: Array<{ label: string; value: string }>;
+  quantity: number;
+  amount: number;
+  status: PaymentStatus;
+  tranId: string | null;
+  channel: string | null;
+  paidAt: string | null;
+  createdAt: string;
+};
+export type PayPagesResponse = { pages: PayPageDto[] };
+export type PayPageResponse = OkResponse & { page: PayPageDto };
+export type PagePaymentsResponse = { page: PayPageDto; payments: PagePaymentDto[] };
+export type SubmitPayPageResponse = { paymentUrl: string; ref: string };

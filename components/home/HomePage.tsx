@@ -149,8 +149,39 @@ export default function HomePage({ settings, news = [], committee = [] }: Props)
   const open = registration.open;
   const usePhotos = home.heroStyle === "photos" && home.slides.length > 0;
 
+  // Advertisement image over the hero (Landing page → Hero): top right on wide screens, top centre on phones.
+  const adImage = home.heroAdImage ? (
+    <Box
+      component={home.heroAdLink ? "a" : "div"}
+      {...(home.heroAdLink ? { href: home.heroAdLink, ...(/^https?:/i.test(home.heroAdLink) ? { target: "_blank", rel: "noreferrer" } : {}) } : {})}
+      aria-label={home.heroAdLink ? t(home.heroAdAlt) || "Advertisement" : undefined}
+      sx={{
+        position: "absolute",
+        zIndex: 1,
+        top: { xs: 72, md: 92 },
+        right: { xs: "50%", md: 24 },
+        transform: { xs: "translateX(50%)", md: "none" },
+        width: { xs: "min(78vw, 360px)", md: "min(40vw, 500px)" },
+        aspectRatio: "4 / 3",
+        display: "block",
+        // Slow, gentle effects (about one cycle per 1.4 s); off for reduced motion.
+        ...(home.heroAdEffect === "blink" && { "& img": { animation: "pns-ad-blink 1.4s ease-in-out infinite" } }),
+        ...(home.heroAdEffect === "flash" && { "& img": { animation: "pns-ad-flash 1.4s ease-in-out infinite" } }),
+        "@keyframes pns-ad-blink": { "0%, 100%": { opacity: 1 }, "50%": { opacity: 0.35 } },
+        "@keyframes pns-ad-flash": {
+          "0%, 100%": { transform: "scale(1)", filter: "drop-shadow(0 6px 18px rgba(0,0,0,.25))" },
+          "50%": { transform: "scale(1.045)", filter: "drop-shadow(0 0 22px rgba(255,214,102,.95)) brightness(1.08)" },
+        },
+        "@media (prefers-reduced-motion: reduce)": { "& img": { animation: "none !important" } },
+      }}
+    >
+      <Image src={home.heroAdImage} alt={t(home.heroAdAlt)} fill unoptimized priority sizes="(min-width: 900px) 40vw, 78vw" style={{ objectFit: "contain", objectPosition: "top center" }} />
+    </Box>
+  ) : null;
+
   const heroCopy = (
-    <Container maxWidth="lg" sx={{ height: "100%", display: "flex", flexDirection: "column", justifyContent: "flex-end", pb: { xs: 12, md: 11 }, pt: { xs: 9, md: 8 } }}>
+    <Container maxWidth="lg" sx={{ position: "relative", height: "100%", display: "flex", flexDirection: "column", justifyContent: "flex-end", pb: { xs: 12, md: 11 }, pt: { xs: 9, md: 8 } }}>
+      {adImage}
       <Box sx={{ animation: "pns-hero-up .8s cubic-bezier(.22,1,.36,1) both", "@keyframes pns-hero-up": { from: { opacity: 0, transform: "translateY(24px)" }, to: { opacity: 1, transform: "none" } } }}>
         <Box sx={{ maxWidth: 560, color: "#fff" }}>
           <Typography component="h1" sx={{ fontWeight: 800, letterSpacing: "-0.035em", lineHeight: 1.05, fontSize: { xs: 28, sm: 42, md: 54 }, textShadow: "0 2px 24px rgba(0,0,0,.35)" }}>

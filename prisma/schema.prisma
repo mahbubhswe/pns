@@ -335,3 +335,60 @@ model SiteDocument {
 
   @@index([audience, sortOrder])
 }
+
+
+// ---- Payment pages (admin-built collection pages: events, picnics, dues, donations) ----
+
+/// A public page at /pay/<slug> that an admin builds: description, price options and form fields.
+model PaymentPage {
+  id          Int       @id @default(autoincrement())
+  slug        String    @unique
+  title       String
+  coverImage  String?
+  description String    @default("")
+  /// [{ id, label, amount }] — what can be paid for (e.g. Adult 1500, Child 800).
+  options     Json
+  /// [{ id, label, type: "text"|"phone"|"number"|"select", required, choices: string[] }]
+  fields      Json
+  /// Visitors may choose how many of each option (otherwise one of one option).
+  allowQuantity Boolean @default(true)
+  membersOnly Boolean   @default(false)
+  isOpen      Boolean   @default(true)
+  closesAt    DateTime?
+  /// Cap on the total quantity paid for (null = no limit).
+  maxQuantity Int?
+  thankYou    String    @default("")
+  createdById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  payments PagePayment[]
+}
+
+/// One submission of a payment page. UNPAID until the gateway confirms it.
+model PagePayment {
+  id        Int           @id @default(autoincrement())
+  pageId    Int
+  page      PaymentPage   @relation(fields: [pageId], references: [id], onDelete: Restrict)
+  /// Shown to the payer, e.g. PAY-2027-00012.
+  ref       String?       @unique
+  name      String
+  phone     String
+  email     String?
+  /// Set when a logged-in member paid.
+  memberId  Int?
+  /// [{ optionId, label, amount, qty }] as priced by the server at submission.
+  items     Json
+  /// [{ fieldId, label, value }]
+  answers   Json
+  quantity  Int
+  amount    Int
+  status    PaymentStatus @default(UNPAID)
+  tranId    String?       @unique
+  valId     String?
+  channel   String?
+  paidAt    DateTime?
+  createdAt DateTime      @default(now())
+
+  @@index([pageId, status])
+}

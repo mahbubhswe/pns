@@ -6,7 +6,7 @@ import type { User } from "@/lib/generated/prisma";
 import { ApiError } from "@/lib/server/http/errors";
 import { logger } from "@/lib/server/logger";
 import { getActiveGateway } from "./gateway";
-import { createCheckout, validatePayment } from "./sslcommerz";
+import { createCheckout, validatePayment, type ValidatedPayment } from "./sslcommerz";
 import type { StartPaymentInput } from "./schema";
 
 const lastTenDigits = (v: string) => v.replace(/\D/g, "").slice(-10);
@@ -49,14 +49,22 @@ export async function findUnpaidApplication(input: StartPaymentInput): Promise<U
 export type PaymentOutcome = { user: User | null; paid: boolean; newlyPaid: boolean };
 
 /**
+ * Ask the gateway about a `val_id` it posted to us. The answer (never the
+ * posted fields) says which transaction was paid and how much; callers then
+ * record it as a membership fee or a payment-page payment.
+ */
+export async function validateGatewayPayment(valId: string | null): Promise<ValidatedPayment | null> {
+  const gw = await getActiveGateway();
+  if (!gw || !valId) return null;
+  return validatePayment(gw, valId);
+}
+
+/**
  * Confirm a payment from the gateway's callback. Only the gateway's own
  * validation answer is trusted; it must match our transaction id and the fee.
  * Safe to call more than once (success redirect and IPN both arrive).
  */
-export async function confirmPayment(valId: string | null): Promise<PaymentOutcome> {
-  const gw = await getActiveGateway();
-  if (!gw || !valId) return { user: null, paid: false, newlyPaid: false };
-  const v = await validatePayment(gw, valId);
+export async function confirmPayment(v: ValidatedPayment | null): Promise<PaymentOutcome> {
   if (!v) return { user: null, paid: false, newlyPaid: false };
 
   const user = await prisma.user.findUnique({ where: { paymentTranId: v.tranId } });
