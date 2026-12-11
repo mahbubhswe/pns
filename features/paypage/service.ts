@@ -10,7 +10,7 @@ import { sendMail } from "@/lib/server/mail/mailer";
 import { getActiveGateway } from "@/features/payment/gateway";
 import { createCheckout, type ValidatedPayment } from "@/features/payment/sslcommerz";
 import { formatPaymentRef, type PayField, type PayOption, type PayPageClosedReason } from "@/lib/shared/paypage";
-import type { PagePaymentDto, PayPageDto, PayPageStats, PublicPayPageDto } from "@/types/api";
+import type { MemberPaymentDto, MemberPaymentsResponse, PagePaymentDto, PayPageDto, PayPageStats, PublicPayPageDto } from "@/types/api";
 import type { SavePayPageInput, SubmitPayPageInput } from "./schema";
 
 /** Transaction ids of page payments start with this, so gateway callbacks can tell them from membership fees. */
@@ -328,4 +328,52 @@ export async function getPaymentReceipt(ref: string): Promise<{ title: string; s
 
 function escapeHtml(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+// ---------------------------------------------------------------------------
+// A member's payment history
+
+/**
+ * Everything one member has paid: the membership fee, then each payment made
+ * on a payment page while logged in. Newest first. Abandoned page payments
+ * (never paid) are left out.
+ */
+export async function listMemberPayments(memberId: number): Promise<MemberPaymentsResponse> {
+  const user = await prisma.user.findUnique({ where: { id: memberId } });
+  if (!user) throw ApiError.notFound("Member not found.");
+  const rows = await prisma.pagePayment.findMany({
+    where: { memberId, status: "PAID" },
+    include: { page: { select: { title: true } } },
+    orderBy: { createdAt: "desc" },
+  });
+
+  const payments: MemberPaymentDto[] = rows.map(x => ({
+    key: `page-${x.id}`,
+    kind: "page",
+    title: x.page.title,
+    detail:
+      (Array.isArray(x.items) ? (x.items as unknown as Item[]) : [])
+        .map(i => (i.qty > 1 ? `${i.label} × ${i.qty}` : i.label))
+        .join(", ") || null,
+    ref: x.ref ?? null,
+    amount: x.amount,
+    status: x.status,
+    channel: x.channel ?? null,
+    tranId: x.tranId ?? null,
+    date: (x.paidAt ?? x.createdAt).toISOString(),
+  }));
+  payments.push({
+    key: "membership",
+    kind: "membership",
+    title: "Membership fee",
+    detail: null,
+    ref: user.applicationRef ?? null,
+    amount: user.membershipFee,
+    status: user.paymentStatus,
+    channel: user.paymentChannel ?? (user.paymentMethod === "ONLINE" ? null : user.paymentMethod),
+    tranId: user.paymentTranId ?? user.bkashTransactionId ?? user.bankAccountNumberFrom ?? null,
+    date: (user.paidAt ?? user.createdAt).toISOString(),
+  });
+  payments.sort((a, b) => b.date.localeCompare(a.date));
+  return { payments, totalPaid: payments.reduce((sum, p) => sum + (p.status === "PAID" ? p.amount : 0), 0) };
 }

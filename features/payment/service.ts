@@ -5,7 +5,8 @@ import { prisma } from "@/lib/prisma";
 import type { User } from "@/lib/generated/prisma";
 import { ApiError } from "@/lib/server/http/errors";
 import { logger } from "@/lib/server/logger";
-import { getActiveGateway } from "./gateway";
+import { getActiveGateway, getGatewayConfig } from "./gateway";
+import { recordOnlineIncome } from "@/features/accounting/service";
 import { createCheckout, validatePayment, type ValidatedPayment } from "./sslcommerz";
 import type { StartPaymentInput } from "./schema";
 
@@ -97,4 +98,28 @@ export async function markPaymentFailed(tranId: string | null): Promise<User | n
     return prisma.user.update({ where: { id: user.id }, data: { paymentStatus: "FAILED" } });
   }
   return user;
+}
+
+/**
+ * Put a confirmed online membership fee into the society's books (an income
+ * voucher), when an account for online payments is set in Site settings.
+ * Never throws: a bookkeeping problem must not undo a real payment.
+ */
+export async function bookMembershipFee(user: User): Promise<string | null> {
+  try {
+    const gw = await getGatewayConfig();
+    if (!gw.incomeAccountId || !user.paymentTranId) return null;
+    return await recordOnlineIncome({
+      accountId: gw.incomeAccountId,
+      headId: gw.incomeHeadId,
+      amount: user.membershipFee,
+      partyName: user.ownerNameEnglish,
+      reference: user.paymentTranId,
+      description: `Membership fee, paid online${user.paymentChannel ? ` (${user.paymentChannel})` : ""}. ${user.applicationRef ?? ""}`.trim(),
+      memberId: user.id,
+    });
+  } catch (err) {
+    logger.error("Could not record the membership fee in the books", { userId: user.id, error: String(err) });
+    return null;
+  }
 }

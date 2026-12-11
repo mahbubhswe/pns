@@ -435,6 +435,58 @@ const pendingFeeMembers = () =>
     orderBy: { createdAt: "asc" },
   });
 
+/**
+ * Record money that arrived through the payment gateway as income, exactly
+ * once per gateway transaction (`reference`). Called by the system when a
+ * payment is confirmed, so there is no "created by". Returns the voucher
+ * number, or null when it was already recorded or can't be (no such account,
+ * no income head).
+ */
+export async function recordOnlineIncome(opts: {
+  accountId: number;
+  headId?: number | null;
+  amount: number;
+  partyName: string;
+  reference: string;
+  description: string;
+  memberId?: number | null;
+}): Promise<string | null> {
+  const account = await prisma.fundAccount.findUnique({ where: { id: opts.accountId } });
+  const head = opts.headId
+    ? await prisma.ledgerHead.findUnique({ where: { id: opts.headId } })
+    : await prisma.ledgerHead.findFirst({ where: { type: "INCOME", name: "Membership Fee" } });
+  if (!account || !head || head.type !== "INCOME") return null;
+  const already = await prisma.voucher.findFirst({ where: { type: "INCOME", reference: opts.reference, status: { not: "VOID" } }, select: { id: true } });
+  if (already) return null;
+
+  const date = todayUtc();
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await prisma.$transaction(async tx => {
+        const voucherNo = await nextVoucherNo(tx, "INCOME", date);
+        await tx.voucher.create({
+          data: {
+            voucherNo,
+            type: "INCOME",
+            date,
+            amount: opts.amount,
+            headId: head.id,
+            accountId: account.id,
+            partyName: opts.partyName,
+            reference: opts.reference,
+            description: opts.description,
+            memberId: opts.memberId ?? null,
+          },
+        });
+        return voucherNo;
+      });
+    } catch (err) {
+      if (isUniqueViolation(err) && attempt < 3) continue;
+      throw err;
+    }
+  }
+}
+
 export async function previewMemberFeeSync(): Promise<MemberFeeSyncPreview> {
   const members = await pendingFeeMembers();
   return {

@@ -183,7 +183,7 @@ export function CountUp({ text, duration = 1.6 }: { text: string; duration?: num
       return;
     }
     if (!inView) return;
-    return tween(0, parts.target, duration * 1000, v => setShown(format(v)));
+    return tween(0, parts.target, duration * 1000, v => setShown(v === parts.target ? text : format(v)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inView, reduce, text]);
 

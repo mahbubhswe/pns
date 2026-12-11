@@ -4,10 +4,10 @@
 // "Save settings"); the password is write-only and never shown again.
 import React, { useEffect, useState } from "react";
 import useSWR from "swr";
-import { Alert, Button, Card, CardContent, CardHeader, Chip, CircularProgress, FormControlLabel, Stack, Switch, TextField } from "@mui/material";
+import { Alert, Button, Card, CardContent, CardHeader, Chip, CircularProgress, FormControlLabel, MenuItem, Stack, Switch, TextField } from "@mui/material";
 import SaveIcon from "@mui/icons-material/Save";
 import { apiGet, apiPut, errorMessage } from "@/lib/api";
-import type { GatewaySettingsDto, GatewaySettingsResponse } from "@/types/api";
+import type { FundAccountsResponse, GatewaySettingsDto, GatewaySettingsResponse, LedgerHeadsResponse } from "@/types/api";
 
 export default function GatewaySettingsCard({ onSaved, onError }: { onSaved: (msg: string) => void; onError: (msg: string) => void }) {
   const { data, isLoading, mutate } = useSWR<GatewaySettingsResponse>("/api/admin/payment-gateway", apiGet);
@@ -16,12 +16,19 @@ export default function GatewaySettingsCard({ onSaved, onError }: { onSaved: (ms
     sandbox: true,
     storeId: "",
     storePassword: "",
+    incomeAccountId: null,
+    incomeHeadId: null,
   });
+  // Lists for the bookkeeping choice; empty when this user can't see the accounts.
+  const { data: accountData } = useSWR<FundAccountsResponse>("/api/accounting/accounts", apiGet, { shouldRetryOnError: false });
+  const { data: headData } = useSWR<LedgerHeadsResponse>("/api/accounting/heads", apiGet, { shouldRetryOnError: false });
+  const accounts = (accountData?.accounts ?? []).filter(a => a.isActive || a.id === form.incomeAccountId);
+  const heads = (headData?.heads ?? []).filter(h => h.type === "INCOME" && (h.isActive || h.id === form.incomeHeadId));
   const [saving, setSaving] = useState(false);
   const g = data?.gateway;
 
   useEffect(() => {
-    if (g) setForm({ enabled: g.enabled, sandbox: g.sandbox, storeId: g.storeId, storePassword: "" });
+    if (g) setForm({ enabled: g.enabled, sandbox: g.sandbox, storeId: g.storeId, storePassword: "", incomeAccountId: g.incomeAccountId, incomeHeadId: g.incomeHeadId });
   }, [g]);
 
   async function save() {
@@ -91,6 +98,42 @@ export default function GatewaySettingsCard({ onSaved, onError }: { onSaved: (ms
                 control={<Switch checked={form.enabled} onChange={e => setForm(f => ({ ...f, enabled: e.target.checked }))} />}
                 label="Take payments online"
               />
+            </Stack>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+              <TextField
+                select
+                label="Record paid fees into"
+                value={form.incomeAccountId ?? ""}
+                onChange={e => setForm(f => ({ ...f, incomeAccountId: e.target.value === "" ? null : Number(e.target.value) }))}
+                fullWidth
+                helperText={
+                  form.incomeAccountId
+                    ? "Each fee paid online is added to the accounts as income automatically."
+                    : "Choose the bank or cash account the gateway pays into. Until then, paid fees are not added to the accounts."
+                }
+              >
+                <MenuItem value="">Don&apos;t record automatically</MenuItem>
+                {accounts.map(a => (
+                  <MenuItem key={a.id} value={a.id}>
+                    {a.name}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField
+                select
+                label="Income head"
+                value={form.incomeHeadId ?? ""}
+                onChange={e => setForm(f => ({ ...f, incomeHeadId: e.target.value === "" ? null : Number(e.target.value) }))}
+                fullWidth
+                disabled={!form.incomeAccountId}
+              >
+                <MenuItem value="">Membership Fee (default)</MenuItem>
+                {heads.map(h => (
+                  <MenuItem key={h.id} value={h.id}>
+                    {h.name}
+                  </MenuItem>
+                ))}
+              </TextField>
             </Stack>
             <div>
               <Button type="button" variant="contained" startIcon={<SaveIcon />} onClick={save} disabled={saving}>

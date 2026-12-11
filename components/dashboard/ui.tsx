@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Box, Breadcrumbs, Card, CardContent, Chip, Link as MLink, Stack, Typography } from "@mui/material";
 import { alpha, useTheme, type SxProps, type Theme } from "@mui/material/styles";
 import NavigateNextRounded from "@mui/icons-material/NavigateNextRounded";
+import { CountUp } from "@/components/home/parts";
 
 export function PageHeader({
   title,
@@ -111,7 +112,8 @@ export function StatCard({
           <Typography sx={{ fontSize: { xs: 12.5, sm: 13.5 }, fontWeight: 700, color: "text.secondary", lineHeight: 1.3 }}>{label}</Typography>
         </Stack>
         <Typography sx={{ fontSize: { xs: 21, sm: 26, md: 30 }, fontWeight: 800, letterSpacing: "-0.02em", lineHeight: 1.1, fontVariantNumeric: "tabular-nums", wordBreak: "break-word" }}>
-          {value}
+          {/* Figures count up when they arrive; anything else is shown as is. */}
+          {typeof value === "string" || typeof value === "number" ? <CountUp text={String(value)} duration={0.9} /> : value}
         </Typography>
         {hint && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, position: "relative", zIndex: 1, fontSize: { xs: 12, sm: 14 } }}>

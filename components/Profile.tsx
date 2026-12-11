@@ -28,7 +28,8 @@ import PublicHeader from "@/components/PublicHeader";
 import type { HomeSection, SiteSettings } from "@/lib/shared/settings";
 import { SceneStage } from "@/components/AuthShell";
 import { apiGet, apiPost, apiPostForm, errorMessage, isApiClientError } from "@/lib/api";
-import type { ProfileResponse, PublicPostDto, UploadResponse } from "@/types/api";
+import PaymentHistory from "@/components/payment/PaymentHistory";
+import type { MemberPaymentsResponse, ProfileResponse, PublicPostDto, UploadResponse } from "@/types/api";
 import NewsCard from "@/components/news/NewsCard";
 import { photoSrc } from "@/lib/format";
 
@@ -41,6 +42,7 @@ export default function Profile({
   notices = [],
 }: { site?: SiteSettings["site"]; sections?: HomeSection[]; notices?: PublicPostDto[] } = {}) {
   const { data, error, isLoading, mutate } = useSWR<ProfileResponse>("/api/profile", apiGet);
+  const { data: payments } = useSWR<MemberPaymentsResponse>(data?.profile ? "/api/profile/payments" : null, apiGet);
   async function onLogout() {
     try {
       await apiPost("/api/auth/logout");
@@ -221,42 +223,8 @@ export default function Profile({
                 </Section>
               </Box>
               <Box sx={{ flex: 1, minWidth: 0 }}>
-                <Section title="Payment">
-                  <KV label="Method" value={p.paymentMethod} />
-                  {p.paymentMethod === "BKASH" ? (
-                    <>
-                      <KV
-                        label="bKash Txn ID"
-                        value={p.bkashTransactionId || "—"}
-                      />
-                      <KV
-                        label="bKash Account"
-                        value={p.bkashAccountNumber || "—"}
-                      />
-                    </>
-                  ) : (
-                    <KV
-                      label="Bank Account (Sender)"
-                      value={p.bankAccountNumberFrom || "—"}
-                    />
-                  )}
-                  <KV
-                    label="Receipt"
-                    value={
-                      p.paymentReceipt ? (
-                        <MLink
-                          component={Link}
-                          href={p.paymentReceipt}
-                          target="_blank"
-                        >
-                          View receipt
-                        </MLink>
-                      ) : (
-                        "—"
-                      )
-                    }
-                  />
-                  <KV label="Fee" value={`BDT ${p.membershipFee}`} />
+                <Section title="Payments">
+                  <PaymentHistory data={payments} />
                 </Section>
               </Box>
             </Stack>

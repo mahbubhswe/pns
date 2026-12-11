@@ -113,6 +113,10 @@ export type GatewaySettingsDto = {
   hasPassword: boolean;
   /** A password is saved but can't be read (JWT_SECRET changed): enter it again. */
   passwordUnreadable: boolean;
+  /** Cash/bank account online payments are recorded into; null = not recorded automatically. */
+  incomeAccountId: number | null;
+  /** Income head for membership fees; null = "Membership Fee". */
+  incomeHeadId: number | null;
 };
 export type GatewaySettingsResponse = { gateway: GatewaySettingsDto };
 export type StartPaymentResponse = { paymentUrl: string };
@@ -514,6 +518,23 @@ export type PublicPayPageDto = {
   closedReason: PayPageClosedReason;
   spotsLeft: number | null;
 };
+/** One line of a member's payment history: the membership fee or something paid on a payment page. */
+export type MemberPaymentDto = {
+  key: string;
+  kind: "membership" | "page";
+  title: string;
+  /** What was bought, e.g. "Adult × 2, Child × 1". */
+  detail: string | null;
+  ref: string | null;
+  amount: number;
+  status: PaymentStatus;
+  channel: string | null;
+  tranId: string | null;
+  /** When it was paid (or, if not paid, when it was started). */
+  date: string;
+};
+export type MemberPaymentsResponse = { payments: MemberPaymentDto[]; totalPaid: number };
+
 export type PagePaymentDto = {
   id: number;
   ref: string;

@@ -9,34 +9,38 @@ import {
   Avatar,
   Box,
   Button,
-  Chip,
   Card,
+  Chip,
   CircularProgress,
   Divider,
+  IconButton,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
   Stack,
+  Tab,
+  Tabs,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import { alpha, useTheme } from "@mui/material/styles";
 import Swal from "sweetalert2";
 import CheckCircleRounded from "@mui/icons-material/CheckCircleRounded";
-import HighlightOffRounded from "@mui/icons-material/HighlightOffRounded";
-import HourglassTopRounded from "@mui/icons-material/HourglassTopRounded";
 import DeleteOutlineRounded from "@mui/icons-material/DeleteOutlineRounded";
 import OpenInNewRounded from "@mui/icons-material/OpenInNewRounded";
-import PhoneRounded from "@mui/icons-material/PhoneRounded";
-import MailRounded from "@mui/icons-material/MailRounded";
-import ReceiptLongRounded from "@mui/icons-material/ReceiptLongRounded";
-import AddRounded from "@mui/icons-material/AddRounded";
 import DescriptionRounded from "@mui/icons-material/DescriptionRounded";
 import LoginRounded from "@mui/icons-material/LoginRounded";
 import KeyRounded from "@mui/icons-material/KeyRounded";
+import MoreHorizRounded from "@mui/icons-material/MoreHorizRounded";
 import PageGate from "@/components/dashboard/PageGate";
-import { PageHeader, SectionCard, StatusChip } from "@/components/dashboard/ui";
+import { PageHeader, StatusChip } from "@/components/dashboard/ui";
 import { apiDelete, apiPatch, apiPost, errorMessage, getJSON } from "@/lib/api";
 import { useAdmin } from "@/lib/useAdmin";
 import { loginAsMember } from "@/lib/impersonate";
 import { formatDate, initials, money, photoSrc } from "@/lib/format";
-import type { MemberDto as Member, MemberResponse, PasswordLinkResponse, VouchersResponse } from "@/types/api";
+import PaymentHistory from "@/components/payment/PaymentHistory";
+import type { MemberDto as Member, MemberPaymentsResponse, MemberResponse, PasswordLinkResponse, VouchersResponse } from "@/types/api";
 import { PAYMENT_STATUS_LABELS, type MemberUiStatus } from "@/lib/shared/membership";
 
 const PROOF: Record<string, string> = {
@@ -50,6 +54,10 @@ export default function MemberDetailPage() {
   const theme = useTheme();
   const { id } = useParams<{ id: string }>();
   const { admin, can } = useAdmin();
+  const [menuEl, setMenuEl] = React.useState<HTMLElement | null>(null);
+  const [tab, setTab] = React.useState<"details" | "payments" | "documents">("details");
+  const canImpersonate = can("members.impersonate") && !admin?.impersonatedBy;
+  const hasMenu = can("members.manage") || canImpersonate || can("members.delete");
   const { data, isLoading, error, mutate } = useSWR<MemberResponse>(id ? `/api/memberships/${id}` : null, getJSON);
   const p: Member | undefined = data?.member;
   // The DTO carries both: `status` (active/pending/inactive, what PATCH expects) and `statusCode` (DB enum).
@@ -58,6 +66,10 @@ export default function MemberDetailPage() {
     p && can("accounting.view") ? `/api/accounting/vouchers?memberId=${p.id}` : null,
     getJSON
   );
+
+  const { data: payments } = useSWR<MemberPaymentsResponse>(p ? `/api/memberships/${p.id}/payments` : null, getJSON);
+
+  const paidCount = payments?.payments.filter(x => x.status === "PAID").length ?? 0;
 
   async function setStatus(next: MemberUiStatus) {
     const words = { active: "approve", inactive: "reject", pending: "move back to pending" }[next];
@@ -141,22 +153,57 @@ export default function MemberDetailPage() {
     <PageGate title={p?.ownerNameEnglish || "Member"} permission="members.view">
       <PageHeader
         crumbs={[{ label: "Members", href: "/dashboard/membership" }, { label: p?.ownerNameEnglish || "Member" }]}
-        title="Member profile"
-        subtitle="Check the plot, documents and payment, then record your decision."
+        title={p?.ownerNameEnglish || "Member"}
         actions={
-          p && (can("members.manage") || (can("members.impersonate") && !admin?.impersonatedBy)) ? (
-            <Stack direction="row" spacing={1}>
-              {can("members.manage") && (
-                <Button variant="outlined" startIcon={<KeyRounded />} onClick={passwordLink}>
-                  Password link
-                </Button>
-              )}
-              {can("members.impersonate") && !admin?.impersonatedBy && (
-                <Button variant="outlined" startIcon={<LoginRounded />} onClick={() => loginAsMember(p)}>
-                  Log in as member
-                </Button>
-              )}
-            </Stack>
+          p && hasMenu ? (
+            <>
+              <IconButton aria-label="More actions" onClick={e => setMenuEl(e.currentTarget)} sx={{ border: 1, borderColor: "divider" }}>
+                <MoreHorizRounded />
+              </IconButton>
+              <Menu anchorEl={menuEl} open={Boolean(menuEl)} onClose={() => setMenuEl(null)} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }} slotProps={{ paper: { sx: { mt: 1, minWidth: 260, borderRadius: 3 } } }}>
+                {can("members.manage") && (
+                  <MenuItem
+                    onClick={() => {
+                      setMenuEl(null);
+                      passwordLink();
+                    }}
+                  >
+                    <ListItemIcon>
+                      <KeyRounded fontSize="small" />
+                    </ListItemIcon>
+                    <ListItemText primary="Password set-up link" secondary="For a member who can't log in" />
+                  </MenuItem>
+                )}
+                {canImpersonate && (
+                  <MenuItem
+                    onClick={() => {
+                      setMenuEl(null);
+                      loginAsMember(p);
+                    }}
+                  >
+                    <ListItemIcon>
+                      <LoginRounded fontSize="small" />
+                    </ListItemIcon>
+                    <ListItemText primary="Log in as this member" secondary="See their profile as they do" />
+                  </MenuItem>
+                )}
+                {can("members.delete") && <Divider />}
+                {can("members.delete") && (
+                  <MenuItem
+                    onClick={() => {
+                      setMenuEl(null);
+                      onDelete();
+                    }}
+                    sx={{ color: "error.main" }}
+                  >
+                    <ListItemIcon>
+                      <DeleteOutlineRounded fontSize="small" color="error" />
+                    </ListItemIcon>
+                    <ListItemText primary="Delete this record" secondary="Only for duplicates or test entries" />
+                  </MenuItem>
+                )}
+              </Menu>
+            </>
           ) : undefined
         }
       />
@@ -167,226 +214,239 @@ export default function MemberDetailPage() {
       ) : error || !p ? (
         <Alert severity="warning">We couldn&apos;t load this member. They may have been removed.</Alert>
       ) : (
-        <Stack spacing={2.5}>
-          {/* Identity + decision */}
-          <Card sx={{ p: { xs: 2, md: 3 } }}>
-            <Stack direction={{ xs: "column", md: "row" }} spacing={3} alignItems={{ xs: "flex-start", md: "center" }}>
-              <Avatar
-                src={photoSrc(p.ownerPhoto)}
-                variant="rounded"
-                sx={{ width: 96, height: 96, borderRadius: 4, fontSize: 32, bgcolor: alpha(theme.palette.primary.main, 0.12), color: "primary.main" }}
+        /* One surface: who they are and the decision on top, then the facts in plain rows. */
+        <Card sx={{ overflow: "hidden" }}>
+          {/* Who + decision */}
+          <Stack direction={{ xs: "column", md: "row" }} spacing={{ xs: 2, md: 3 }} alignItems={{ md: "center" }} sx={{ p: { xs: 2, md: 3 } }}>
+            {/* The photo is the member's uploaded photo: click to open it full size. */}
+            <Tooltip title={p.ownerPhoto ? "Open the photo full size" : ""}>
+              <Box
+                component={p.ownerPhoto ? "a" : "div"}
+                {...(p.ownerPhoto ? { href: p.ownerPhoto, target: "_blank", rel: "noreferrer", "aria-label": "Open the member's photo full size" } : {})}
+                sx={{ p: "3px", borderRadius: "50%", border: `2px solid ${STATUS_COLOR[uiStatus]}`, flexShrink: 0, alignSelf: { xs: "flex-start", md: "center" }, display: "block", transition: "transform .2s ease", ...(p.ownerPhoto && { cursor: "zoom-in", "&:hover": { transform: "scale(1.04)" } }) }}
               >
-                {initials(p.ownerNameEnglish)}
-              </Avatar>
-              <Box sx={{ flex: 1, minWidth: 0 }}>
-                <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
-                  <Typography variant="h5">{p.ownerNameEnglish}</Typography>
-                  <StatusChip status={p.status} size="medium" />
-                  <Chip size="small" label={p.membershipType === "ASSOCIATE" ? "Associate" : "General"} color={p.membershipType === "ASSOCIATE" ? "secondary" : "default"} variant="outlined" />
-                </Stack>
-                <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
-                  {p.pnsId && (
-                    <Typography variant="body2">
-                      PNS ID: <b>{p.pnsId}</b>
-                    </Typography>
-                  )}
-                  {p.applicationRef && (
-                    <Typography variant="body2" color="text.secondary">
-                      Ref: <b>{p.applicationRef}</b>
-                    </Typography>
-                  )}
-                  {p.membershipType === "ASSOCIATE" && (
-                    <Typography variant="body2" color="text.secondary">
-                      {p.relationToOwner || "Relative"} of plot owner <b>{p.ownerPnsId || "—"}</b>
-                    </Typography>
-                  )}
-                </Stack>
-                {p.ownerNameBangla && (
-                  <Typography sx={{ fontFamily: 'var(--font-hind), sans-serif', fontSize: 18, mt: 0.25 }} color="text.secondary">
-                    {p.ownerNameBangla}
-                  </Typography>
-                )}
-                <Stack direction={{ xs: "column", sm: "row" }} spacing={{ xs: 0.5, sm: 2.5 }} sx={{ mt: 1.25, color: "text.secondary" }}>
-                  <Stack direction="row" spacing={0.75} alignItems="center">
-                    <MailRounded fontSize="small" />
-                    <Typography variant="body2" component="a" href={`mailto:${p.email}`} sx={{ color: "inherit" }}>
-                      {p.email}
-                    </Typography>
-                  </Stack>
-                  <Stack direction="row" spacing={0.75} alignItems="center">
-                    <PhoneRounded fontSize="small" />
-                    <Typography variant="body2" component="a" href={`tel:${p.contactNumber}`} sx={{ color: "inherit" }}>
-                      {p.contactNumber}
-                    </Typography>
-                  </Stack>
-                </Stack>
-                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
-                  Applied {formatDate(p.createdAt, "long")} · last updated {formatDate(p.updatedAt)}
-                </Typography>
+                <Avatar src={photoSrc(p.ownerPhoto)} sx={{ width: 72, height: 72, fontSize: 24, fontWeight: 700, bgcolor: alpha(theme.palette.primary.main, 0.12), color: "primary.main" }}>
+                  {initials(p.ownerNameEnglish)}
+                </Avatar>
               </Box>
-              {can("members.manage") && (
-                <Stack direction={{ xs: "row", md: "column" }} spacing={1} useFlexGap flexWrap="wrap" sx={{ minWidth: { md: 200 } }}>
-                  {uiStatus !== "active" && (
-                    <Button variant="contained" startIcon={<CheckCircleRounded />} onClick={() => setStatus("active")}>
-                      Approve
-                    </Button>
-                  )}
-                  {uiStatus !== "inactive" && (
-                    <Button variant="outlined" color="error" startIcon={<HighlightOffRounded />} onClick={() => setStatus("inactive")}>
-                      Reject
-                    </Button>
-                  )}
-                  {uiStatus !== "pending" && (
-                    <Button color="inherit" startIcon={<HourglassTopRounded />} onClick={() => setStatus("pending")}>
-                      Back to pending
-                    </Button>
-                  )}
-                </Stack>
-              )}
-            </Stack>
-          </Card>
-
-          <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "1fr", lg: "1fr 1fr" } }}>
-            <SectionCard title="Plot in Purbachal">
-              <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 1.5 }}>
-                {[
-                  ["Sector", p.sectorNumber],
-                  ["Road", p.roadNumber],
-                  ["Plot", p.plotNumber],
-                  ["Size", p.plotSize ? `${p.plotSize} katha` : "—"],
-                ].map(([k, v]) => (
-                  <Box key={k} sx={{ p: 1.5, borderRadius: 2.5, bgcolor: "action.hover", textAlign: "center" }}>
-                    <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
-                      {k}
-                    </Typography>
-                    <Typography sx={{ fontWeight: 800, fontSize: 18 }}>{v}</Typography>
-                  </Box>
-                ))}
-              </Box>
-              <Divider sx={{ my: 2 }} />
-              <KV label="Ownership proof" value={PROOF[p.ownershipProofType] || p.ownershipProofType} />
-            </SectionCard>
-
-            <SectionCard title="Payment">
-              <Typography sx={{ fontSize: 28, fontWeight: 800 }}>{money(p.membershipFee, { decimals: false })}</Typography>
-              <Typography
-                variant="body2"
-                sx={{ mb: 1.5, fontWeight: 700, color: p.paymentStatus === "PAID" ? "success.main" : p.paymentStatus === "FAILED" ? "error.main" : "warning.main" }}
-              >
-                {PAYMENT_STATUS_LABELS[p.paymentStatus]}
-                {p.paymentMethod === "ONLINE" ? " · online (SSLCommerz)" : p.paymentMethod === "BKASH" ? " · bKash (manual)" : " · bank transfer (manual)"}
-              </Typography>
-              {p.paymentMethod === "ONLINE" ? (
-                <>
-                  <KV label="Transaction ID" value={p.paymentTranId || "—"} mono />
-                  <KV label="Paid with" value={p.paymentChannel || "—"} />
-                  <KV label="Paid on" value={p.paidAt ? formatDate(p.paidAt) : "—"} />
-                </>
-              ) : p.paymentMethod === "BKASH" ? (
-                <>
-                  <KV label="bKash transaction ID" value={p.bkashTransactionId || "—"} mono />
-                  <KV label="Sent from (bKash no.)" value={p.bkashAccountNumber || "—"} mono />
-                </>
-              ) : (
-                <KV label="Sender bank account" value={p.bankAccountNumberFrom || "—"} mono />
-              )}
-              {can("accounting.view") && (
-                <Box sx={{ mt: 2, p: 1.5, borderRadius: 2.5, border: `1px dashed ${theme.palette.divider}` }}>
-                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
-                    <ReceiptLongRounded fontSize="small" color="primary" />
-                    <Typography sx={{ fontWeight: 700, fontSize: 14 }}>In the society&apos;s books</Typography>
-                  </Stack>
-                  {fees && fees.vouchers.length > 0 ? (
-                    fees.vouchers.map(v => (
-                      <Typography key={v.id} variant="body2">
-                        <Link href={`/dashboard/accounting/vouchers/${v.id}`}>{v.voucherNo}</Link> · {money(v.amount)} into {v.accountName} on {formatDate(v.date)}
-                        {v.status === "VOID" ? " (void)" : ""}
-                      </Typography>
-                    ))
-                  ) : (
-                    <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }} justifyContent="space-between">
-                      <Typography variant="body2" color="text.secondary">
-                        This fee hasn&apos;t been recorded as income yet.
-                      </Typography>
-                      {can("accounting.entry") && (
-                        <Button
-                          size="small"
-                          startIcon={<AddRounded />}
-                          component={Link}
-                          href={`/dashboard/accounting/vouchers?new=INCOME&memberId=${p.id}&amount=${p.membershipFee}&party=${encodeURIComponent(p.ownerNameEnglish)}&ref=${encodeURIComponent(p.paymentTranId || p.bkashTransactionId || p.bankAccountNumberFrom || "")}`}
-                        >
-                          Record fee
-                        </Button>
-                      )}
-                    </Stack>
-                  )}
-                </Box>
-              )}
-            </SectionCard>
-
-            <SectionCard title="Owner details">
-              <KV label="National ID" value={p.nidNumber} mono />
-              <KV label="Present address" value={p.presentAddress} />
-              <KV label="Permanent address" value={p.permanentAddress} />
-              <KV label="Agreed to data use" value={p.agreeDataUse ? "Yes" : "No"} />
-            </SectionCard>
-
-            <SectionCard title="Documents" subtitle="Open each file to verify before approving">
-              <Stack spacing={1}>
-                <DocLink label="Owner photo" url={p.ownerPhoto} />
-                <DocLink label={PROOF[p.ownershipProofType] || "Ownership proof"} url={p.ownershipProofFile} />
-                <DocLink label="Payment receipt" url={p.paymentReceipt} />
+            </Tooltip>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                <StatusChip status={p.status} size="medium" />
+                {p.membershipType === "ASSOCIATE" && <Chip size="small" variant="outlined" label="Associate" />}
               </Stack>
-            </SectionCard>
+              {p.ownerNameBangla && p.ownerNameBangla !== p.ownerNameEnglish && (
+                <Typography sx={{ fontFamily: "var(--font-hind), sans-serif", fontSize: 18, mt: 0.75 }}>{p.ownerNameBangla}</Typography>
+              )}
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                {[p.pnsId, p.applicationRef].filter(Boolean).join(", ") || "No ID yet"}. Applied {formatDate(p.createdAt, "long")}.
+              </Typography>
+            </Box>
+            {can("members.manage") && (
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ flexShrink: 0 }}>
+                {uiStatus !== "active" && (
+                  <Button variant="contained" startIcon={<CheckCircleRounded />} onClick={() => setStatus("active")}>
+                    Approve
+                  </Button>
+                )}
+                {uiStatus !== "inactive" && (
+                  <Button color="error" onClick={() => setStatus("inactive")}>
+                    Reject
+                  </Button>
+                )}
+                {uiStatus !== "pending" && (
+                  <Button color="inherit" onClick={() => setStatus("pending")} sx={{ color: "text.secondary" }}>
+                    Back to pending
+                  </Button>
+                )}
+              </Stack>
+            )}
+          </Stack>
+
+          {/* The four things staff look for first. */}
+          <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr 1fr", md: "repeat(4, 1fr)" }, borderTop: 1, borderColor: "divider", bgcolor: alpha(theme.palette.text.primary, 0.02) }}>
+            <Fact label="Plot" value={plotOf(p)} />
+            <Fact
+              label="Phone"
+              value={
+                p.contactNumber ? (
+                  <Typography component="a" href={`tel:${p.contactNumber.replace(/[^\d+]/g, "")}`} sx={{ ...linkSx, fontSize: 15 }}>
+                    {p.contactNumber}
+                  </Typography>
+                ) : (
+                  "—"
+                )
+              }
+            />
+            <Fact
+              label="Membership fee"
+              value={money(p.membershipFee, { decimals: false })}
+              note={PAYMENT_STATUS_LABELS[p.paymentStatus]}
+              noteColor={p.paymentStatus === "PAID" ? "success.main" : p.paymentStatus === "FAILED" ? "error.main" : "warning.dark"}
+            />
+            <Fact label="Paid in total" value={payments ? money(payments.totalPaid, { decimals: false }) : "…"} note={payments ? `${paidCount} payment${paidCount === 1 ? "" : "s"}` : undefined} />
           </Box>
 
-          {can("members.delete") && (
-            <Card sx={{ p: 2.5, borderColor: alpha(theme.palette.error.main, 0.3) }}>
-              <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems={{ sm: "center" }} justifyContent="space-between">
-                <Box>
-                  <Typography sx={{ fontWeight: 750 }}>Delete this record</Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    Only for duplicates or test entries. Rejecting keeps a history; deleting does not.
+          <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons={false} sx={{ px: { xs: 1, md: 2 }, borderTop: 1, borderBottom: 1, borderColor: "divider", minHeight: 46, "& .MuiTab-root": { minHeight: 46, textTransform: "none", fontWeight: 700, fontSize: 14.5 } }}>
+            <Tab value="details" label="Details" />
+            <Tab value="payments" label={`Payments${payments ? ` (${payments.payments.length})` : ""}`} />
+            <Tab value="documents" label="Documents" />
+          </Tabs>
+
+          <Box sx={{ maxWidth: 760 }}>
+            {tab === "details" && (
+            <Box>
+              <Group title="Contact">
+                <Field label="Email">
+                  <Typography component="a" href={`mailto:${p.email}`} sx={{ ...linkSx, wordBreak: "break-all" }}>
+                    {p.email}
                   </Typography>
-                </Box>
-                <Button color="error" variant="outlined" startIcon={<DeleteOutlineRounded />} onClick={onDelete}>
-                  Delete member
-                </Button>
-              </Stack>
-            </Card>
-          )}
-        </Stack>
+                </Field>
+                <Field label="Present address">{p.presentAddress || "—"}</Field>
+                {p.permanentAddress && p.permanentAddress !== p.presentAddress && <Field label="Permanent address">{p.permanentAddress}</Field>}
+              </Group>
+
+              <Group title="Plot" divided>
+                <Field label="Location">{plotOf(p)}</Field>
+                <Field label="Size">{p.plotSize && p.plotSize !== "NA" ? `${p.plotSize} katha` : "—"}</Field>
+                <Field label="Ownership proof">{PROOF[p.ownershipProofType] || p.ownershipProofType}</Field>
+              </Group>
+
+              <Group title="Identity" divided>
+                <Field label="National ID" mono>
+                  {p.nidNumber && p.nidNumber !== "NA" ? p.nidNumber : "—"}
+                </Field>
+                {p.membershipType === "ASSOCIATE" && (
+                  <Field label="Plot owner">
+                    {p.relationToOwner || "Relative"} of {p.ownerPnsId || "—"}
+                  </Field>
+                )}
+                <Field label="Agreed to data use">{p.agreeDataUse ? "Yes" : "No"}</Field>
+              </Group>
+            </Box>
+            )}
+
+            {tab === "payments" && (
+              <Group>
+                <PaymentHistory data={payments} />
+                {can("accounting.view") && (
+                  <Box sx={{ mt: 0.5, px: 1.5, py: 1.25, borderRadius: 2, bgcolor: "action.hover", fontSize: 13.5 }}>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: "block", fontWeight: 700, mb: 0.25 }}>
+                      In the accounts
+                    </Typography>
+                    {fees && fees.vouchers.length > 0 ? (
+                      <Stack spacing={0.25}>
+                        {fees.vouchers.map(v => (
+                          <Box key={v.id}>
+                            <Link href={`/dashboard/accounting/vouchers/${v.id}`}>{v.voucherNo}</Link>, {money(v.amount)} into {v.accountName} on {formatDate(v.date)}
+                            {v.status === "VOID" ? " (void)" : ""}
+                          </Box>
+                        ))}
+                      </Stack>
+                    ) : (
+                      <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
+                        <Box component="span" sx={{ color: "text.secondary" }}>
+                          {p.paymentStatus !== "PAID" ? "Nothing yet. The fee is added once it is paid." : "The fee is paid, but not in the accounts yet."}
+                        </Box>
+                        {p.paymentStatus === "PAID" && can("accounting.entry") && (
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            component={Link}
+                            href={`/dashboard/accounting/vouchers?new=INCOME&memberId=${p.id}&amount=${p.membershipFee}&party=${encodeURIComponent(p.ownerNameEnglish)}&ref=${encodeURIComponent(p.paymentTranId || p.bkashTransactionId || p.bankAccountNumberFrom || "")}`}
+                          >
+                            Record fee
+                          </Button>
+                        )}
+                      </Stack>
+                    )}
+                  </Box>
+                )}
+              </Group>
+            )}
+
+            {tab === "documents" && (
+              <Group>
+                <DocRow label={PROOF[p.ownershipProofType] || "Ownership proof"} url={p.ownershipProofFile} />
+                {/* Receipts existed only for manual payments. */}
+                {(p.paymentReceipt || p.paymentMethod !== "ONLINE") && <DocRow label="Payment receipt" url={p.paymentReceipt} />}
+              </Group>
+            )}
+          </Box>
+        </Card>
       )}
     </PageGate>
   );
 }
 
-function KV({ label, value, mono }: { label: string; value: React.ReactNode; mono?: boolean }) {
+const linkSx = { color: "primary.main", fontWeight: 600, fontSize: 14, textDecoration: "none", "&:hover": { textDecoration: "underline" } } as const;
+
+/** Ring colour around the photo, by status. */
+const STATUS_COLOR: Record<MemberUiStatus, string> = { pending: "#F4A62A", active: "#1E8E5A", inactive: "#D23B3B" };
+
+/** Imported rows store "NA" for unknown plot parts. */
+function plotOf(m: Member): string {
+  const part = (label: string, v: string) => (v && v !== "NA" ? `${label} ${v}` : "");
+  return [part("Sector", m.sectorNumber), part("Road", m.roadNumber), part("Plot", m.plotNumber)].filter(Boolean).join(", ") || "—";
+}
+
+/** One cell of the summary strip under the header. */
+function Fact({ label, value, note, noteColor }: { label: string; value: React.ReactNode; note?: string; noteColor?: string }) {
   return (
-    <Stack direction={{ xs: "column", sm: "row" }} spacing={{ xs: 0, sm: 2 }} sx={{ py: 0.9, borderBottom: t => `1px solid ${t.palette.divider}`, "&:last-child": { borderBottom: 0 } }}>
-      <Typography variant="body2" color="text.secondary" sx={{ minWidth: 190, fontWeight: 600 }}>
+    <Box sx={{ px: { xs: 2, md: 3 }, py: 1.75, minWidth: 0 }}>
+      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 0.25 }}>
         {label}
       </Typography>
-      <Typography variant="body2" sx={{ fontWeight: 600, wordBreak: "break-word", ...(mono && { fontVariantNumeric: "tabular-nums", letterSpacing: ".02em" }) }}>
-        {value ?? "—"}
+      <Typography component="div" sx={{ fontWeight: 750, fontSize: 15, lineHeight: 1.35, wordBreak: "break-word" }}>
+        {value}
       </Typography>
-    </Stack>
+      {note && (
+        <Typography variant="caption" sx={{ fontWeight: 700, color: noteColor || "text.secondary" }}>
+          {note}
+        </Typography>
+      )}
+    </Box>
   );
 }
 
-function DocLink({ label, url }: { label: string; url?: string | null }) {
+/** A titled group of facts inside one of the two columns. */
+function Group({ title, divided, children }: { title?: string; divided?: boolean; children: React.ReactNode }) {
+  return (
+    <Box sx={{ px: { xs: 2, md: 3 }, py: { xs: 2, md: 2.5 }, ...(divided && { borderTop: 1, borderColor: "divider" }) }}>
+      {title && <Typography sx={{ fontSize: 12, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", color: "text.secondary", mb: 1.25 }}>{title}</Typography>}
+      <Stack spacing={1.1}>{children}</Stack>
+    </Box>
+  );
+}
+
+function Field({ label, mono, children }: { label: string; mono?: boolean; children: React.ReactNode }) {
+  return (
+    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "150px 1fr" }, columnGap: 2, rowGap: 0.1, alignItems: "baseline" }}>
+      <Typography variant="body2" color="text.secondary">
+        {label}
+      </Typography>
+      <Typography component="div" variant="body2" sx={{ fontWeight: 600, wordBreak: "break-word", ...(mono && { fontVariantNumeric: "tabular-nums", letterSpacing: ".02em" }) }}>
+        {children}
+      </Typography>
+    </Box>
+  );
+}
+
+function DocRow({ label, url }: { label: string; url?: string | null }) {
   const isImage = url && /\.(png|jpe?g|webp|gif)(\?|$)/i.test(url);
   return (
-    <Stack direction="row" spacing={1.5} alignItems="center" sx={{ p: 1.25, borderRadius: 2.5, bgcolor: "action.hover" }}>
-      <Box sx={{ width: 48, height: 48, borderRadius: 2, overflow: "hidden", bgcolor: "background.paper", display: "grid", placeItems: "center", flexShrink: 0 }}>
+    <Stack direction="row" spacing={1.5} alignItems="center">
+      <Box sx={{ width: 40, height: 40, borderRadius: 2, overflow: "hidden", bgcolor: "action.hover", display: "grid", placeItems: "center", flexShrink: 0 }}>
         {isImage ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={url} alt={label} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          <img src={url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         ) : (
-          <DescriptionRounded color="action" />
+          <DescriptionRounded fontSize="small" color="action" />
         )}
       </Box>
-      <Typography sx={{ flex: 1, fontWeight: 600 }}>{label}</Typography>
+      <Typography variant="body2" sx={{ flex: 1, fontWeight: 600 }}>
+        {label}
+      </Typography>
       {url ? (
         <Button size="small" endIcon={<OpenInNewRounded fontSize="small" />} component="a" href={url} target="_blank" rel="noreferrer">
           Open

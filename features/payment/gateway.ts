@@ -9,8 +9,8 @@ import type { UpdateGatewayInput } from "./schema";
 
 const KEY = "payment_gateway";
 
-type Stored = { enabled: boolean; sandbox: boolean; storeId: string; storePasswordBox: string | null };
-export type GatewayConfig = { enabled: boolean; sandbox: boolean; storeId: string; storePassword: string | null; baseUrl: string };
+type Stored = { enabled: boolean; sandbox: boolean; storeId: string; storePasswordBox: string | null; incomeAccountId: number | null; incomeHeadId: number | null };
+export type GatewayConfig = { enabled: boolean; sandbox: boolean; storeId: string; storePassword: string | null; baseUrl: string; incomeAccountId: number | null; incomeHeadId: number | null };
 
 async function readStored(): Promise<Stored> {
   const row = await prisma.siteSetting.findUnique({ where: { key: KEY } });
@@ -20,6 +20,8 @@ async function readStored(): Promise<Stored> {
     sandbox: v.sandbox !== false,
     storeId: typeof v.storeId === "string" ? v.storeId : "",
     storePasswordBox: typeof v.storePasswordBox === "string" ? v.storePasswordBox : null,
+    incomeAccountId: typeof v.incomeAccountId === "number" ? v.incomeAccountId : null,
+    incomeHeadId: typeof v.incomeHeadId === "number" ? v.incomeHeadId : null,
   };
 }
 
@@ -31,6 +33,8 @@ export async function getGatewayConfig(): Promise<GatewayConfig> {
     storeId: s.storeId,
     storePassword: s.storePasswordBox ? decryptSecret(s.storePasswordBox) : null,
     baseUrl: s.sandbox ? "https://sandbox.sslcommerz.com" : "https://securepay.sslcommerz.com",
+    incomeAccountId: s.incomeAccountId,
+    incomeHeadId: s.incomeHeadId,
   };
 }
 
@@ -43,7 +47,15 @@ export async function getActiveGateway(): Promise<GatewayConfig | null> {
 export async function getGatewaySettings(): Promise<GatewaySettingsDto> {
   const s = await readStored();
   const readable = s.storePasswordBox ? decryptSecret(s.storePasswordBox) !== null : false;
-  return { enabled: s.enabled, sandbox: s.sandbox, storeId: s.storeId, hasPassword: readable, passwordUnreadable: Boolean(s.storePasswordBox) && !readable };
+  return {
+    enabled: s.enabled,
+    sandbox: s.sandbox,
+    storeId: s.storeId,
+    hasPassword: readable,
+    passwordUnreadable: Boolean(s.storePasswordBox) && !readable,
+    incomeAccountId: s.incomeAccountId,
+    incomeHeadId: s.incomeHeadId,
+  };
 }
 
 export async function updateGatewaySettings(input: UpdateGatewayInput, updatedById: number): Promise<GatewaySettingsDto> {
@@ -52,7 +64,21 @@ export async function updateGatewaySettings(input: UpdateGatewayInput, updatedBy
   if (input.enabled && (!input.storeId || !storePasswordBox)) {
     throw ApiError.badRequest("Enter the Store ID and Store password before switching online payment on.");
   }
-  const value: Stored = { enabled: input.enabled, sandbox: input.sandbox, storeId: input.storeId, storePasswordBox };
+  if (input.incomeAccountId && !(await prisma.fundAccount.findUnique({ where: { id: input.incomeAccountId }, select: { id: true } }))) {
+    throw ApiError.badRequest("The chosen cash/bank account no longer exists.");
+  }
+  if (input.incomeHeadId) {
+    const head = await prisma.ledgerHead.findUnique({ where: { id: input.incomeHeadId }, select: { type: true } });
+    if (!head || head.type !== "INCOME") throw ApiError.badRequest("Choose an income head for membership fees.");
+  }
+  const value: Stored = {
+    enabled: input.enabled,
+    sandbox: input.sandbox,
+    storeId: input.storeId,
+    storePasswordBox,
+    incomeAccountId: input.incomeAccountId,
+    incomeHeadId: input.incomeHeadId,
+  };
   await prisma.siteSetting.upsert({
     where: { key: KEY },
     create: { key: KEY, value, updatedById },

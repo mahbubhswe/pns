@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { json, publicOrigin, route } from "@/lib/server/http";
 import { logger } from "@/lib/server/logger";
 import { sendApplicationEmail } from "@/features/membership";
-import { confirmPayment, markPaymentFailed, validateGatewayPayment } from "@/features/payment";
+import { bookMembershipFee, confirmPayment, markPaymentFailed, validateGatewayPayment } from "@/features/payment";
 import { confirmPagePayment, isPagePaymentTran, markPagePaymentFailed } from "@/features/paypage";
 import { getPublicSettings } from "@/features/settings";
 
@@ -43,6 +43,8 @@ export const POST = route<Params>(async (req, { params }) => {
       // Membership fee
       const outcome = await confirmPayment(v);
       if (outcome.newlyPaid && outcome.user) {
+        // Into the society's books (when an account for online payments is set).
+        await bookMembershipFee(outcome.user);
         // The application PDF + email go out once, when the payment is confirmed.
         await sendApplicationEmail(outcome.user).catch(err => logger.error("Application email failed", { error: String(err) }));
       }

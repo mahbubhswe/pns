@@ -6,6 +6,10 @@ export const updateGatewaySchema = z.object({
   sandbox: z.boolean(),
   storeId: z.string().trim().max(100),
   storePassword: z.string().trim().max(200).optional(),
+  /** Cash/bank account that online payments are recorded into (null = don't record automatically). */
+  incomeAccountId: z.number().int().positive().nullable().default(null),
+  /** Income head for membership fees (null = the "Membership Fee" head). */
+  incomeHeadId: z.number().int().positive().nullable().default(null),
 });
 export type UpdateGatewayInput = z.infer<typeof updateGatewaySchema>;
 

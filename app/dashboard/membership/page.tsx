@@ -1,26 +1,47 @@
 "use client";
 
-import React, { Suspense, useMemo, useRef, useState } from "react";
+// Dashboard → Members: everyone who applied or was imported.
+// One surface: a segmented filter and search on top, then a plain list
+// of people. Export / import live in the "More" menu.
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Avatar,
   Box,
   Button,
+  ButtonBase,
+  Card,
+  Chip,
+  Divider,
+  IconButton,
+  InputAdornment,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
+  Popover,
+  Skeleton,
   Stack,
-  Tab,
-  Tabs,
+  TextField,
   Tooltip,
   Typography,
-  useMediaQuery,
 } from "@mui/material";
 import { alpha, useTheme } from "@mui/material/styles";
 import UploadFileIcon from "@mui/icons-material/UploadFile";
-import VisibilityIcon from "@mui/icons-material/Visibility";
 import DownloadRounded from "@mui/icons-material/DownloadRounded";
-import FilterAltOffRounded from "@mui/icons-material/FilterAltOffRounded";
+import DescriptionRounded from "@mui/icons-material/DescriptionRounded";
 import LoginRounded from "@mui/icons-material/LoginRounded";
-import { PageHeader, StatusChip } from "@/components/dashboard/ui";
+import SearchRounded from "@mui/icons-material/SearchRounded";
+import CloseRounded from "@mui/icons-material/CloseRounded";
+import MoreHorizRounded from "@mui/icons-material/MoreHorizRounded";
+import EventRounded from "@mui/icons-material/EventRounded";
+import ChevronRightRounded from "@mui/icons-material/ChevronRightRounded";
+import PersonSearchRounded from "@mui/icons-material/PersonSearchRounded";
+import SortByAlphaRounded from "@mui/icons-material/SortByAlphaRounded";
+import ScheduleRounded from "@mui/icons-material/ScheduleRounded";
+import { EmptyState, PageHeader, StatusChip } from "@/components/dashboard/ui";
 import { useAdmin } from "@/lib/useAdmin";
 import { loginAsMember } from "@/lib/impersonate";
 import { initials, photoSrc } from "@/lib/format";
@@ -32,12 +53,6 @@ import PageGate from "@/components/dashboard/PageGate";
 import { errorMessage, getJSON, postJSON } from "@/lib/api";
 import Swal from "sweetalert2";
 import { useXlsx } from "@/lib/useXlsx";
-import {
-  DataGrid,
-  GridColDef,
-  GridToolbar,
-  GridActionsCellItem,
-} from "@mui/x-data-grid";
 import dayjs from "dayjs";
 import type { ImportMembersResponse, MemberDto as Member, MembersListResponse as MembersResp } from "@/types/api";
 
@@ -123,12 +138,67 @@ export default function MembershipPage() {
   );
 }
 
+type FilterKey = "all" | "pending" | "active" | "inactive" | "unpaid";
+const FILTERS: Array<{ key: FilterKey; short: string }> = [
+  { key: "all", short: "All" },
+  { key: "pending", short: "To review" },
+  { key: "active", short: "Approved" },
+  { key: "inactive", short: "Not approved" },
+  { key: "unpaid", short: "Unpaid" },
+];
+
+/** How many people to put on screen at a time ("Show more" adds another batch). */
+const PAGE = 40;
+
+/** Ring colour around a member's photo. */
+const STATUS_COLOR: Record<Member["status"], string> = { pending: "#F4A62A", active: "#1E8E5A", inactive: "#D23B3B" };
+
+const isUnpaid = (m: Member) => m.paymentStatus !== "PAID";
+/** Imported rows store "NA" for unknown plot parts. */
+const plotOf = (m: Member) => {
+  const part = (label: string, v: string) => (v && v !== "NA" ? `${label} ${v}` : "");
+  return [part("Sector", m.sectorNumber), part("Road", m.roadNumber), part("Plot", m.plotNumber)].filter(Boolean).join(", ") || "—";
+};
+/** "Today", "3 days ago", or a date once it is older than a month. */
+function appliedLabel(value: string | null | undefined): { main: string; sub: string } {
+  if (!value) return { main: "—", sub: "" };
+  const d = dayjs(value);
+  if (!d.isValid()) return { main: "—", sub: "" };
+  const days = dayjs().startOf("day").diff(d.startOf("day"), "day");
+  const date = d.format("D MMM YYYY");
+  if (days <= 0) return { main: "Today", sub: date };
+  if (days === 1) return { main: "Yesterday", sub: date };
+  if (days < 31) return { main: `${days} days ago`, sub: date };
+  return { main: date, sub: "" };
+}
+
 function MembershipView() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const theme = useTheme();
+  const { admin, can } = useAdmin();
+
   const [startDate, setStartDate] = useState<Dayjs | null>(null);
   const [endDate, setEndDate] = useState<Dayjs | null>(null);
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<{ by: "applied" | "name"; dir: "asc" | "desc" }>({ by: "applied", dir: "desc" });
+  const [limit, setLimit] = useState(PAGE);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+
+  // "/" jumps to the search box (unless the user is already typing somewhere).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || (t && /input|textarea|select/i.test(t.tagName)) || t?.isContentEditable) return;
+      e.preventDefault();
+      searchRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const [moreEl, setMoreEl] = useState<HTMLElement | null>(null);
+  const [dateEl, setDateEl] = useState<HTMLElement | null>(null);
 
   const filterKey = useMemo(() => {
     const params = new URLSearchParams();
@@ -142,45 +212,75 @@ function MembershipView() {
   const { ready, parseFile } = useXlsx();
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const theme = useTheme();
-  const isPhone = useMediaQuery(theme.breakpoints.down("sm"));
-  const { admin, can } = useAdmin();
   const statusParam = searchParams.get("status") || "all";
-  const statusFilter = ["active", "pending", "inactive"].includes(statusParam) ? statusParam : "all";
+  const filter: FilterKey = (["active", "pending", "inactive", "unpaid"] as const).includes(statusParam as never) ? (statusParam as FilterKey) : "all";
   const allRows = useMemo(() => data?.members || [], [data?.members]);
-  const rows = useMemo(
-    () => (statusFilter === "all" ? allRows : allRows.filter(r => r.status === statusFilter)),
-    [allRows, statusFilter]
-  );
-  const counts = useMemo(
+
+  const counts = useMemo<Record<FilterKey, number>>(
     () => ({
       all: allRows.length,
       pending: allRows.filter(r => r.status === "pending").length,
       active: allRows.filter(r => r.status === "active").length,
       inactive: allRows.filter(r => r.status === "inactive").length,
+      unpaid: allRows.filter(isUnpaid).length,
     }),
     [allRows]
   );
-  const setStatus = (v: string) => router.replace(v === "all" ? pathname : `${pathname}?status=${v}`, { scroll: false });
+
+  // Filter strip → search → sort. `rows` is what Export downloads.
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const byFilter = filter === "all" ? allRows : filter === "unpaid" ? allRows.filter(isUnpaid) : allRows.filter(r => r.status === filter);
+    const found = !q
+      ? byFilter
+      : byFilter.filter(r =>
+          [r.ownerNameEnglish, r.ownerNameBangla, r.email, r.contactNumber, r.pnsId, r.applicationRef, r.nidNumber, plotOf(r)]
+            .filter(Boolean)
+            .some(v => String(v).toLowerCase().includes(q))
+        );
+    const sign = sort.dir === "asc" ? 1 : -1;
+    return [...found].sort((a, b) =>
+      sort.by === "name" ? sign * a.ownerNameEnglish.localeCompare(b.ownerNameEnglish) : sign * (new Date(a.joinedAt).getTime() - new Date(b.joinedAt).getTime())
+    );
+  }, [allRows, filter, search, sort]);
+
+  // `limit` caps how many are on screen; "Show more" raises it.
+  const shown = useMemo(() => rows.slice(0, limit), [rows, limit]);
+  const dateActive = Boolean(startDate || endDate);
+  const filtered = filter !== "all" || search.trim() !== "" || dateActive;
+
+  const setFilter = (v: FilterKey) => {
+    setLimit(PAGE);
+    router.replace(v === "all" ? pathname : `${pathname}?status=${v}`, { scroll: false });
+  };
+  const clearAll = () => {
+    setSearch("");
+    setStartDate(null);
+    setEndDate(null);
+    setFilter("all");
+  };
+  const toggleSort = (by: "applied" | "name") => setSort(s => (s.by === by ? { by, dir: s.dir === "asc" ? "desc" : "asc" } : { by, dir: by === "name" ? "asc" : "desc" }));
+  const open = (m: Member) => router.push(`/dashboard/membership/${m.id}`);
+  const canImpersonate = can("members.impersonate") && !admin?.impersonatedBy;
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const rows = (await parseFile(file)).map(normalizeImportRow).filter(r => Object.values(r).some(v => v !== ""));
-      if (rows.length === 0) {
+      const parsed = (await parseFile(file)).map(normalizeImportRow).filter(r => Object.values(r).some(v => v !== ""));
+      if (parsed.length === 0) {
         Swal.fire({ icon: "warning", title: "No rows found", text: "Use the template: the first row must be the column headers." });
         return;
       }
       const ok = await Swal.fire({
         icon: "question",
-        title: `Import ${rows.length} member${rows.length === 1 ? "" : "s"}?`,
+        title: `Import ${parsed.length} member${parsed.length === 1 ? "" : "s"}?`,
         text: "Rows whose PNS ID or email already exists are skipped, so re-importing the same file is safe.",
         showCancelButton: true,
         confirmButtonText: "Import",
       });
       if (!ok.isConfirmed) return;
-      const res = await postJSON<ImportMembersResponse>("/api/memberships", rows);
+      const res = await postJSON<ImportMembersResponse>("/api/memberships", parsed);
       await mutate();
       const skippedHtml = res.skipped.length
         ? `<p>${res.skipped.length} skipped:</p><ul style="text-align:left;max-height:180px;overflow:auto">${res.skipped
@@ -196,216 +296,364 @@ function MembershipView() {
     }
   };
 
-  const escapeCsv = (value: unknown) => {
-    if (value === null || value === undefined) return '""';
-    return `"${String(value).replace(/"/g, '""')}"`;
-  };
+  const escapeCsv = (value: unknown) => (value === null || value === undefined ? '""' : `"${String(value).replace(/"/g, '""')}"`);
 
+  /** Downloads exactly the list on screen (current filter, search and dates). */
   const handleDownloadCsv = () => {
     if (!rows.length) return;
-    const startLabel = startDate ? startDate.format("YYYY-MM-DD") : "start";
-    const endLabel = endDate ? endDate.format("YYYY-MM-DD") : "end";
-    const stamp = startDate || endDate ? `${startLabel}_${endLabel}` : "all";
-    const headerRow = CSV_FIELDS.map(field => `"${field.label}"`).join(",");
-    const dataRows = rows.map(row =>
-      CSV_FIELDS.map(field => escapeCsv(row[field.key])).join(",")
-    );
-    const csv = [headerRow, ...dataRows].join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
+    const stamp = dateActive ? `${startDate ? startDate.format("YYYY-MM-DD") : "start"}_${endDate ? endDate.format("YYYY-MM-DD") : "end"}` : filter;
+    const csv = [CSV_FIELDS.map(f => `"${f.label}"`).join(","), ...rows.map(row => CSV_FIELDS.map(f => escapeCsv(row[f.key])).join(","))].join("\n");
+    const url = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = `pns-memberships-${stamp}.csv`;
+    link.download = `pns-members-${stamp}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
 
-  const columns: GridColDef<Member>[] = [
-    {
-      field: "ownerNameEnglish",
-      headerName: "Member",
-      flex: 1.4,
-      minWidth: 230,
-      renderCell: params => (
-        <Stack direction="row" spacing={1.5} alignItems="center" sx={{ height: "100%", minWidth: 0 }}>
-          <Avatar
-            src={photoSrc(params.row.ownerPhoto)}
-            sx={{ width: 34, height: 34, fontSize: 13, bgcolor: alpha(theme.palette.primary.main, 0.14), color: "primary.main" }}
-          >
-            {initials(params.value)}
-          </Avatar>
-          <Box sx={{ minWidth: 0, lineHeight: 1.25 }}>
-            <Typography sx={{ fontWeight: 700, fontSize: 14 }} noWrap>
-              {params.value}
-            </Typography>
-            <Typography variant="caption" color="text.secondary" noWrap component="div">
-              {params.row.email}
-            </Typography>
-          </Box>
-        </Stack>
-      ),
-    },
-    {
-      field: "pnsId",
-      headerName: "PNS ID / Ref",
-      minWidth: 150,
-      valueGetter: (_v, row) => row.pnsId || row.applicationRef || "",
-      renderCell: params => (
-        <Box sx={{ lineHeight: 1.25, py: 1 }}>
-          <Typography sx={{ fontWeight: 700, fontSize: 13.5 }}>{params.row.pnsId || "—"}</Typography>
-          <Typography variant="caption" color="text.secondary">
-            {params.row.applicationRef}
-            {params.row.membershipType === "ASSOCIATE" ? " · Associate" : ""}
-          </Typography>
-        </Box>
-      ),
-    },
-    {
-      field: "plot",
-      headerName: "Plot",
-      minWidth: 170,
-      valueGetter: (_v, row) => `S-${row.sectorNumber} · R-${row.roadNumber} · P-${row.plotNumber}`,
-    },
-    { field: "contactNumber", headerName: "Phone", minWidth: 140 },
-    {
-      field: "paymentMethod",
-      headerName: "Paid via",
-      minWidth: 110,
-      valueFormatter: (v: string) => (v === "BKASH" ? "bKash" : v === "BANK" ? "Bank" : v),
-    },
-    {
-      field: "status",
-      headerName: "Status",
-      minWidth: 150,
-      renderCell: params => <StatusChip status={String(params.value)} />,
-      sortable: true,
-    },
-    {
-      field: "joinedAt",
-      headerName: "Applied",
-      minWidth: 130,
-      sortable: true,
-      renderCell: params => {
-        const v = params.row.joinedAt;
-        if (!v) return "";
-        const d = dayjs(v);
-        return d.isValid() ? d.format("D MMM YYYY") : "";
-      },
-    },
-    {
-      field: "actions",
-      type: "actions",
-      headerName: "",
-      width: 90,
-      getActions: params => [
-        <GridActionsCellItem
-          key="view"
-          icon={<VisibilityIcon fontSize="small" />}
-          label="View"
-          onClick={() => router.push(`/dashboard/membership/${params.id}`)}
-          showInMenu={false}
-        />,
-        ...(can("members.impersonate") && !admin?.impersonatedBy
-          ? [
-              <GridActionsCellItem
-                key="login-as"
-                icon={<LoginRounded fontSize="small" />}
-                label="Log in as member"
-                onClick={() => loginAsMember(params.row)}
-                showInMenu
-              />,
-            ]
-          : []),
-      ],
-    },
-  ];
-
   return (
     <>
       <PageHeader
-        eyebrow="Community"
-        title="Members & applications"
-        subtitle="Every plot owner who has applied online. Open a record to verify documents and approve or reject."
+        title="Members"
+        subtitle="Open a person to check their documents and payment, then approve or reject."
         actions={
           <>
-            <Button variant="outlined" startIcon={<DownloadRounded />} onClick={handleDownloadCsv} disabled={!rows.length}>
-              Export CSV
+            <input ref={inputRef} hidden type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} />
+            <Button variant="outlined" color="inherit" endIcon={<MoreHorizRounded />} onClick={e => setMoreEl(e.currentTarget)} aria-haspopup="menu">
+              Export & import
             </Button>
-            {can("members.manage") && (
-              <>
-                <input ref={inputRef} hidden type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} />
-                <Tooltip title="Excel-ready template with all supported columns">
-                  <Button startIcon={<DownloadRounded />} onClick={downloadImportTemplate}>
-                    Import template
-                  </Button>
-                </Tooltip>
-                <Tooltip title={ready ? "Import existing members from Excel (.xlsx) or CSV" : "Loading Excel reader…"}>
-                  <span>
-                    <Button variant="contained" startIcon={<UploadFileIcon />} disabled={!ready} onClick={() => inputRef.current?.click()}>
-                      Import members
-                    </Button>
-                  </span>
-                </Tooltip>
-              </>
-            )}
+            <Menu anchorEl={moreEl} open={Boolean(moreEl)} onClose={() => setMoreEl(null)} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }} slotProps={{ paper: { sx: { mt: 1, minWidth: 280, borderRadius: 3 } } }}>
+              <MenuItem
+                disabled={!rows.length}
+                onClick={() => {
+                  setMoreEl(null);
+                  handleDownloadCsv();
+                }}
+              >
+                <ListItemIcon>
+                  <DownloadRounded fontSize="small" />
+                </ListItemIcon>
+                <ListItemText primary="Export this list" secondary={`${rows.length} ${rows.length === 1 ? "person" : "people"}, opens in Excel`} />
+              </MenuItem>
+              {can("members.manage") && <Divider />}
+              {can("members.manage") && (
+                <MenuItem
+                  disabled={!ready}
+                  onClick={() => {
+                    setMoreEl(null);
+                    inputRef.current?.click();
+                  }}
+                >
+                  <ListItemIcon>
+                    <UploadFileIcon fontSize="small" />
+                  </ListItemIcon>
+                  <ListItemText primary="Import members" secondary={ready ? "From an Excel or CSV file" : "Loading the Excel reader…"} />
+                </MenuItem>
+              )}
+              {can("members.manage") && (
+                <MenuItem
+                  onClick={() => {
+                    setMoreEl(null);
+                    downloadImportTemplate();
+                  }}
+                >
+                  <ListItemIcon>
+                    <DescriptionRounded fontSize="small" />
+                  </ListItemIcon>
+                  <ListItemText primary="Download import template" secondary="The columns the import understands" />
+                </MenuItem>
+              )}
+            </Menu>
           </>
         }
       />
 
-      <Stack direction={{ xs: "column", md: "row" }} spacing={2} alignItems={{ xs: "stretch", md: "center" }} justifyContent="space-between" sx={{ mb: 2 }}>
-        <Tabs value={statusFilter} onChange={(_, v) => setStatus(v)} variant="scrollable" allowScrollButtonsMobile sx={{ minHeight: 44 }}>
-          <Tab value="all" label={`All (${counts.all})`} />
-          <Tab value="pending" label={`Pending (${counts.pending})`} />
-          <Tab value="active" label={`Approved (${counts.active})`} />
-          <Tab value="inactive" label={`Rejected (${counts.inactive})`} />
-        </Tabs>
-        <LocalizationProvider dateAdapter={AdapterDayjs}>
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ xs: "stretch", sm: "center" }}>
-            <DatePicker
-              label="Applied from"
-              value={startDate}
-              onChange={value => setStartDate(value)}
-              slotProps={{ textField: { size: "small", sx: { minWidth: 170 } } }}
+      {/* One surface: a command row on top, then the list. */}
+      <Card sx={{ overflow: "hidden" }}>
+        <Stack direction={{ xs: "column", lg: "row" }} spacing={1.5} alignItems={{ lg: "center" }} sx={{ p: { xs: 1.5, md: 2 } }}>
+          {/* Segmented control: the chosen filter lifts out of the track */}
+          <Box
+            role="tablist"
+            aria-label="Filter members"
+            sx={{ display: "flex", p: "4px", gap: "2px", borderRadius: "14px", bgcolor: theme.palette.mode === "dark" ? "rgba(255,255,255,.06)" : "rgba(18,36,29,.06)", overflowX: "auto", flexShrink: 0 }}
+          >
+            {FILTERS.map(f => {
+              const on = filter === f.key;
+              const n = counts[f.key];
+              const urgent = f.key === "pending" && n > 0;
+              return (
+                <ButtonBase
+                  key={f.key}
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => setFilter(f.key)}
+                  sx={{
+                    px: 1.5,
+                    py: 0.8,
+                    gap: 0.75,
+                    borderRadius: "10px",
+                    whiteSpace: "nowrap",
+                    fontSize: 13.5,
+                    fontWeight: on ? 700 : 600,
+                    color: on ? "text.primary" : "text.secondary",
+                    bgcolor: on ? "background.paper" : "transparent",
+                    boxShadow: on ? (theme.palette.mode === "dark" ? "0 1px 3px rgba(0,0,0,.5)" : "0 1px 3px rgba(18,36,29,.16), 0 1px 1px rgba(18,36,29,.06)") : "none",
+                    transition: "background-color .2s ease, box-shadow .2s ease, color .2s ease",
+                    "&:hover": { color: "text.primary" },
+                  }}
+                >
+                  {f.short}
+                  <Box
+                    component="span"
+                    sx={{
+                      minWidth: 20,
+                      px: 0.6,
+                      borderRadius: 999,
+                      fontSize: 12,
+                      lineHeight: "20px",
+                      fontWeight: 700,
+                      textAlign: "center",
+                      fontVariantNumeric: "tabular-nums",
+                      color: urgent ? "#5A3A00" : "text.secondary",
+                      bgcolor: urgent ? "warning.main" : theme.palette.mode === "dark" ? "rgba(255,255,255,.08)" : "rgba(18,36,29,.07)",
+                    }}
+                  >
+                    {isLoading ? "…" : n}
+                  </Box>
+                </ButtonBase>
+              );
+            })}
+          </Box>
+
+          <Box sx={{ flex: 1 }} />
+
+          {/* Search ("/" jumps here), date and sort */}
+          <Stack direction="row" spacing={0.5} alignItems="center" sx={{ minWidth: 0 }}>
+            <TextField
+              inputRef={searchRef}
+              value={search}
+              onChange={e => {
+                setSearch(e.target.value);
+                setLimit(PAGE);
+              }}
+              placeholder="Search members"
+              size="small"
+              fullWidth
+              sx={{ width: { lg: 300 }, "& .MuiOutlinedInput-root": { borderRadius: "12px" } }}
+              inputProps={{ "aria-label": "Search members by name, phone, PNS ID or plot" }}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchRounded fontSize="small" />
+                  </InputAdornment>
+                ),
+                endAdornment: (
+                  <InputAdornment position="end">
+                    {search ? (
+                      <IconButton size="small" aria-label="Clear search" onClick={() => setSearch("")}>
+                        <CloseRounded fontSize="small" />
+                      </IconButton>
+                    ) : (
+                      <Box component="kbd" sx={{ display: { xs: "none", md: "block" }, px: 0.75, borderRadius: "6px", border: 1, borderColor: "divider", fontSize: 12, fontFamily: "inherit", color: "text.secondary", lineHeight: "20px" }}>
+                        /
+                      </Box>
+                    )}
+                  </InputAdornment>
+                ),
+              }}
             />
-            <DatePicker
-              label="Applied until"
-              value={endDate}
-              onChange={value => setEndDate(value)}
-              slotProps={{ textField: { size: "small", sx: { minWidth: 170 } } }}
-            />
-            <Button
-              color="inherit"
-              startIcon={<FilterAltOffRounded />}
-              onClick={() => {
+            <Tooltip title={dateActive ? "Change the date range" : "Filter by the date they applied"}>
+              <IconButton aria-label="Filter by date applied" onClick={e => setDateEl(e.currentTarget)} sx={{ color: dateActive ? "primary.main" : "text.secondary", bgcolor: dateActive ? alpha(theme.palette.primary.main, 0.1) : "transparent" }}>
+                <EventRounded fontSize="small" />
+              </IconButton>
+            </Tooltip>
+            <Tooltip title={sort.by === "name" ? "Sorted A to Z. Click for newest first." : "Newest first. Click to sort A to Z."}>
+              <IconButton aria-label="Change sort order" onClick={() => toggleSort(sort.by === "name" ? "applied" : "name")} sx={{ color: "text.secondary" }}>
+                {sort.by === "name" ? <SortByAlphaRounded fontSize="small" /> : <ScheduleRounded fontSize="small" />}
+              </IconButton>
+            </Tooltip>
+            <Popover open={Boolean(dateEl)} anchorEl={dateEl} onClose={() => setDateEl(null)} anchorOrigin={{ vertical: "bottom", horizontal: "left" }} slotProps={{ paper: { sx: { mt: 1, p: 2, borderRadius: 3 } } }}>
+          <LocalizationProvider dateAdapter={AdapterDayjs}>
+            <Stack spacing={1.5} sx={{ width: 260 }}>
+              <DatePicker label="Applied from" value={startDate} onChange={v => { setStartDate(v); setLimit(PAGE); }} slotProps={{ textField: { size: "small" } }} />
+              <DatePicker label="Applied until" value={endDate} onChange={v => { setEndDate(v); setLimit(PAGE); }} slotProps={{ textField: { size: "small" } }} />
+              <Stack direction="row" justifyContent="space-between">
+                <Button size="small" color="inherit" disabled={!dateActive} onClick={() => { setStartDate(null); setEndDate(null); }}>
+                  Any time
+                </Button>
+                <Button size="small" variant="contained" onClick={() => setDateEl(null)}>
+                  Done
+                </Button>
+              </Stack>
+            </Stack>
+          </LocalizationProvider>
+        </Popover>
+          </Stack>
+        </Stack>
+
+        {dateActive && (
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 2, pb: 1.5, mt: -0.5 }}>
+            <Chip
+              size="small"
+              color="primary"
+              variant="outlined"
+              label={`Applied ${startDate ? startDate.format("D MMM YY") : "any time"} to ${endDate ? endDate.format("D MMM YY") : "today"}`}
+              onDelete={() => {
                 setStartDate(null);
                 setEndDate(null);
               }}
-              disabled={!startDate && !endDate}
-            >
-              Clear
-            </Button>
+            />
           </Stack>
-        </LocalizationProvider>
-      </Stack>
+        )}
+        <Divider />
 
-      <Box sx={{ height: { xs: 560, md: 640 }, width: "100%" }}>
-        <DataGrid
-          rows={rows}
-          columns={columns}
-          loading={isLoading}
-          rowHeight={60}
-          disableRowSelectionOnClick
-          onRowClick={p => router.push(`/dashboard/membership/${p.id}`)}
-          columnVisibilityModel={isPhone ? { contactNumber: false, paymentMethod: false, joinedAt: false, plot: false } : undefined}
-          initialState={{
-            pagination: { paginationModel: { pageSize: 25, page: 0 } },
-          }}
-          pageSizeOptions={[10, 25, 50, 100]}
-          slots={{ toolbar: GridToolbar }}
-          slotProps={{ toolbar: { showQuickFilter: true, quickFilterProps: { debounceMs: 300 } } }}
-          sx={{ "& .MuiDataGrid-row": { cursor: "pointer" } }}
-        />
-      </Box>
+        {isLoading ? (
+          <Stack divider={<Divider />}>
+            {[0, 1, 2, 3, 4, 5].map(i => (
+              <Stack key={i} direction="row" spacing={1.5} alignItems="center" sx={{ px: 2, py: 1.5 }}>
+                <Skeleton variant="circular" width={40} height={40} />
+                <Box sx={{ flex: 1 }}>
+                  <Skeleton width="30%" />
+                  <Skeleton width="46%" />
+                </Box>
+                <Skeleton width={70} />
+              </Stack>
+            ))}
+          </Stack>
+        ) : rows.length === 0 ? (
+          <EmptyState
+            icon={<PersonSearchRounded />}
+            title={allRows.length === 0 && !dateActive ? "No members yet" : "No one matches"}
+            body={allRows.length === 0 && !dateActive ? "Applications appear here as soon as someone applies. You can also import your existing member list." : "Try a different search, or remove the filters."}
+            action={
+              filtered ? (
+                <Button variant="outlined" onClick={clearAll}>
+                  Show everyone
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <Stack divider={<Divider sx={{ ml: { xs: 2, md: 9 } }} />}>
+            {shown.map(m => {
+                      const when = appliedLabel(m.joinedAt);
+                      const unpaid = isUnpaid(m);
+                      return (
+                        <Box
+                          key={m.id}
+                          onClick={() => open(m)}
+                          sx={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: { xs: 1.5, md: 2 },
+                            px: 2,
+                            py: 1.35,
+                            cursor: "pointer",
+                            transition: "background-color .15s ease",
+                            "&:hover": { bgcolor: "action.hover" },
+                            "& .row-actions": { opacity: 0, transition: "opacity .15s ease" },
+                            "&:hover .row-actions, &:focus-within .row-actions": { opacity: 1 },
+                            "&:hover .row-go": { transform: "translateX(3px)", color: "primary.main" },
+                          }}
+                        >
+                          {/* photo with a ring in the group's colour */}
+                          <Box sx={{ p: "2px", borderRadius: "50%", border: `2px solid ${STATUS_COLOR[m.status]}`, flexShrink: 0 }}>
+                            <Avatar src={photoSrc(m.ownerPhoto)} sx={{ width: 36, height: 36, fontSize: 13, fontWeight: 700, bgcolor: alpha(theme.palette.primary.main, 0.12), color: "primary.main" }}>
+                              {initials(m.ownerNameEnglish)}
+                            </Avatar>
+                          </Box>
+
+                          <Box sx={{ flex: 1, minWidth: 0 }}>
+                            <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
+                              <Typography
+                                component={Link}
+                                href={`/dashboard/membership/${m.id}`}
+                                onClick={(e: React.MouseEvent) => e.stopPropagation()}
+                                sx={{ fontWeight: 700, fontSize: 15, color: "text.primary", textDecoration: "none", "&:hover": { color: "primary.main" } }}
+                                noWrap
+                              >
+                                {m.ownerNameEnglish}
+                              </Typography>
+                              {m.membershipType === "ASSOCIATE" && <Chip size="small" variant="outlined" label="Associate" sx={{ height: 20, fontSize: 11, flexShrink: 0 }} />}
+                              {unpaid && (
+                                <Chip
+                                  size="small"
+                                  label={m.paymentStatus === "FAILED" ? "Payment failed" : "Fee unpaid"}
+                                  sx={{ height: 20, fontSize: 11, fontWeight: 700, flexShrink: 0, color: m.paymentStatus === "FAILED" ? "error.main" : "#8A5A00", bgcolor: m.paymentStatus === "FAILED" ? alpha(theme.palette.error.main, 0.12) : alpha(theme.palette.warning.main, 0.2) }}
+                                />
+                              )}
+                            </Stack>
+                            <Typography variant="body2" color="text.secondary" noWrap sx={{ fontSize: 13, mt: 0.15 }}>
+                              {plotOf(m)}
+                              {m.contactNumber ? `  ·  ${m.contactNumber}` : ""}
+                            </Typography>
+                          </Box>
+
+                          {/* ID as a quiet tag */}
+                          <Box
+                            sx={{
+                              display: { xs: "none", sm: "block" },
+                              px: 1,
+                              py: 0.35,
+                              borderRadius: "8px",
+                              fontSize: 12.5,
+                              fontWeight: 700,
+                              fontVariantNumeric: "tabular-nums",
+                              whiteSpace: "nowrap",
+                              flexShrink: 0,
+                              color: m.pnsId ? "primary.main" : "text.secondary",
+                              bgcolor: m.pnsId ? alpha(theme.palette.primary.main, 0.09) : theme.palette.mode === "dark" ? "rgba(255,255,255,.06)" : "rgba(18,36,29,.05)",
+                            }}
+                          >
+                            {m.pnsId || m.applicationRef || "No ID"}
+                          </Box>
+
+                          <Box sx={{ flexShrink: 0, display: { xs: "none", sm: "block" } }}>
+                            <StatusChip status={m.status} />
+                          </Box>
+
+                          <Typography sx={{ display: { xs: "none", md: "block" }, width: 96, flexShrink: 0, textAlign: "right", fontSize: 13, color: "text.secondary" }} title={when.sub || undefined}>
+                            {when.main}
+                          </Typography>
+
+                          <Stack direction="row" alignItems="center" sx={{ flexShrink: 0 }}>
+                            {canImpersonate && (
+                              <Tooltip title="Log in as this member">
+                                <IconButton
+                                  className="row-actions"
+                                  size="small"
+                                  aria-label={`Log in as ${m.ownerNameEnglish}`}
+                                  onClick={e => {
+                                    e.stopPropagation();
+                                    loginAsMember(m);
+                                  }}
+                                  sx={{ display: { xs: "none", sm: "inline-flex" } }}
+                                >
+                                  <LoginRounded fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                            )}
+                            <ChevronRightRounded className="row-go" fontSize="small" sx={{ color: "text.disabled", transition: "transform .2s ease, color .2s ease" }} />
+                          </Stack>
+                        </Box>
+                      );
+            })}
+          </Stack>
+        )}
+
+        {!isLoading && rows.length > 0 && (
+          <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ px: 2, py: 1.25, borderTop: 1, borderColor: "divider" }}>
+            <Typography variant="body2" color="text.secondary">
+              {rows.length > shown.length ? `Showing ${shown.length} of ${rows.length}` : filtered ? `${rows.length} of ${allRows.length} shown` : `${allRows.length} ${allRows.length === 1 ? "person" : "people"}`}
+            </Typography>
+            {rows.length > shown.length && (
+              <Button size="small" onClick={() => setLimit(l => l + PAGE)}>
+                Show {Math.min(PAGE, rows.length - shown.length)} more
+              </Button>
+            )}
+          </Stack>
+        )}
+      </Card>
     </>
   );
 }
