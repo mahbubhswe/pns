@@ -29,6 +29,7 @@ import PageGate from "@/components/dashboard/PageGate";
 import { PageHeader } from "@/components/dashboard/ui";
 import ImageUploadButton from "@/components/dashboard/settings/ImageUploadButton";
 import GatewaySettingsCard from "@/components/dashboard/settings/GatewaySettingsCard";
+import MailSettingsCard from "@/components/dashboard/settings/MailSettingsCard";
 import EditorSection, { EditorSections } from "@/components/dashboard/settings/EditorSection";
 import { apiGet, apiPatch, errorMessage } from "@/lib/api";
 import {
@@ -49,7 +50,7 @@ import type { SettingsResponse, SettingsUpdatedResponse } from "@/types/api";
 
 type Toast = { open: boolean; msg: string; sev: "success" | "error" };
 
-const TABS = ["Organisation", "Payment", "Registration"] as const;
+const TABS = ["Organisation", "Payment", "Registration", "Email"] as const;
 
 /** "site": organisation, payment, registration (tabs). "landing": everything on the public home & join pages. */
 export type SettingsMode = "site" | "landing";
@@ -185,6 +186,8 @@ export default function SettingsEditor({ mode }: { mode: SettingsMode }) {
               <GatewaySettingsCard onSaved={msg => setToast({ open: true, msg, sev: "success" })} onError={showError} />
             </Stack>
           )}
+
+          {!landing && tab === 3 && <MailSettingsCard onSaved={msg => setToast({ open: true, msg, sev: "success" })} onError={showError} />}
 
           {!landing && tab === 2 && (
             <Card variant="outlined" sx={{ borderRadius: 3 }}>

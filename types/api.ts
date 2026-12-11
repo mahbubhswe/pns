@@ -119,6 +119,26 @@ export type GatewaySettingsDto = {
   incomeHeadId: number | null;
 };
 export type GatewaySettingsResponse = { gateway: GatewaySettingsDto };
+
+/** Email (SMTP) settings as shown to admins (the password is never sent). */
+export type MailSettingsDto = {
+  enabled: boolean;
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  fromName: string;
+  fromEmail: string;
+  hasPassword: boolean;
+  /** A password is saved but can't be read (JWT_SECRET changed): enter it again. */
+  passwordUnreadable: boolean;
+  /** What email is sent with right now. */
+  activeSource: "dashboard" | "environment" | "none";
+  /** The server has its own SMTP settings to fall back on. */
+  hasServerDefault: boolean;
+};
+export type MailSettingsResponse = { mail: MailSettingsDto };
+export type TestMailResponse = OkResponse & { source: "dashboard" | "environment" };
 export type StartPaymentResponse = { paymentUrl: string };
 
 export type MemberLoginResponse = OkResponse & {

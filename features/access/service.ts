@@ -60,6 +60,23 @@ export async function requirePermission(req: NextRequest, permission?: Permissio
   return admin;
 }
 
+/**
+ * The signed-in staff member for a verified admin token, as the dashboard
+ * needs it on first paint (same answer as GET /api/admin/me). Null when the
+ * account or the "log in as" session no longer holds.
+ */
+export async function getAdminMe(claims: { sub: number; imp?: number }): Promise<AdminMeDto | null> {
+  const admin = await loadAdminContext(claims.sub);
+  if (!admin) return null;
+  let impersonatedBy: AdminMeDto["impersonatedBy"] = null;
+  if (claims.imp) {
+    const actor = await loadAdminContext(claims.imp);
+    if (!actor || !hasPermission(actor.permissions, "users.impersonate")) return null;
+    impersonatedBy = { id: actor.id, name: actor.name };
+  }
+  return { ...admin, impersonatedBy };
+}
+
 /** Number of active staff users holding full access ("*"), optionally ignoring one user. */
 export async function countActiveSuperAdmins(excludeUserId?: number): Promise<number> {
   const users = await prisma.managementUser.findMany({

@@ -1,6 +1,6 @@
 import nodemailer, { type Transporter } from "nodemailer";
-import { env } from "@/lib/config/env";
 import { logger } from "@/lib/server/logger";
+import { getMailConfig, type MailConfig } from "./config";
 
 export type MailAttachment = {
   filename: string;
@@ -16,41 +16,43 @@ export type MailMessage = {
   attachments?: MailAttachment[];
 };
 
-let transporter: Transporter | null | undefined;
+// One transporter per distinct configuration, so a change saved in the
+// dashboard takes effect on the next email.
+let cached: { key: string; transport: Transporter } | null = null;
 
-/** True when SMTP credentials are configured. */
-export function isMailConfigured(): boolean {
-  return Boolean(env.SMTP_USER && env.SMTP_PASS);
+export function transportFor(c: MailConfig): Transporter {
+  const key = [c.host, c.port, c.secure, c.user, c.pass].join("|");
+  if (cached?.key === key) return cached.transport;
+  const transport = nodemailer.createTransport({
+    host: c.host,
+    port: c.port,
+    secure: c.secure,
+    auth: { user: c.user, pass: c.pass },
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+  });
+  cached = { key, transport };
+  return transport;
 }
 
-function getTransporter(): Transporter | null {
-  if (transporter !== undefined) return transporter;
-  if (!isMailConfigured()) {
-    transporter = null;
-    return null;
-  }
-  transporter = nodemailer.createTransport({
-    host: env.SMTP_HOST,
-    port: env.SMTP_PORT,
-    secure: env.SMTP_SECURE,
-    auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
-  });
-  return transporter;
+/** True when email can be sent (dashboard settings or SMTP_* variables). */
+export async function isMailConfigured(): Promise<boolean> {
+  return (await getMailConfig()) !== null;
 }
 
 /**
- * Send an email. When SMTP is not configured this logs a warning and resolves
+ * Send an email. When email is not set up this logs a warning and resolves
  * `{ sent: false }` so that business flows (e.g. registration) still succeed.
  */
 export async function sendMail(message: MailMessage): Promise<{ sent: boolean }> {
-  const transport = getTransporter();
-  if (!transport) {
-    logger.warn("Mailer disabled: SMTP_USER / SMTP_PASS not set", { to: message.to, subject: message.subject });
+  const config = await getMailConfig();
+  if (!config) {
+    logger.warn("Mailer disabled: email is not set up", { to: message.to, subject: message.subject });
     return { sent: false };
   }
 
-  await transport.sendMail({
-    from: env.SMTP_FROM || env.SMTP_USER,
+  await transportFor(config).sendMail({
+    from: config.from,
     to: message.to,
     subject: message.subject,
     html: message.html,

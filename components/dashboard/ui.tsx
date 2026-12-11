@@ -4,6 +4,7 @@
 import React from "react";
 import Link from "next/link";
 import { Box, Breadcrumbs, Card, CardContent, Chip, Link as MLink, Stack, Typography } from "@mui/material";
+import { keyframes } from "@mui/system";
 import { alpha, useTheme, type SxProps, type Theme } from "@mui/material/styles";
 import NavigateNextRounded from "@mui/icons-material/NavigateNextRounded";
 import { CountUp } from "@/components/home/parts";
@@ -66,6 +67,60 @@ export function PageHeader({
 
 type Tone = "primary" | "secondary" | "success" | "warning" | "error" | "info";
 
+const sweep = keyframes`
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+`;
+
+/**
+ * A shimmering placeholder. As `variant="text"` it sits inside a Typography
+ * and takes that line's exact height, so nothing moves when the data arrives.
+ */
+export function Shimmer({
+  width = "100%",
+  height,
+  variant = "block",
+  radius,
+  onDark,
+  sx,
+}: {
+  width?: number | string | Record<string, number | string>;
+  height?: number | string | Record<string, number | string>;
+  variant?: "text" | "block" | "circle";
+  radius?: number | string;
+  /** On a coloured (dark) surface such as the welcome band. */
+  onDark?: boolean;
+  sx?: SxProps<Theme>;
+}) {
+  return (
+    <Box
+      component="span"
+      aria-hidden
+      sx={[
+        theme => {
+          const dark = onDark || theme.palette.mode === "dark";
+          const base = dark ? "rgba(255,255,255,.10)" : "rgba(18,36,29,.07)";
+          const glow = dark ? "rgba(255,255,255,.24)" : "rgba(18,36,29,.02)";
+          return {
+            display: variant === "text" ? "inline-block" : "block",
+            verticalAlign: "middle",
+            width,
+            height: variant === "text" ? "0.72em" : height,
+            borderRadius: radius ?? (variant === "circle" ? "50%" : variant === "text" ? "0.3em" : "10px"),
+            flexShrink: 0,
+            backgroundColor: base,
+            backgroundImage: `linear-gradient(100deg, transparent 30%, ${glow} 50%, transparent 70%)`,
+            backgroundSize: "200% 100%",
+            animation: `${sweep} 1.5s linear infinite`,
+            "@media (prefers-reduced-motion: reduce)": { animation: "none" },
+          };
+        },
+        ...(Array.isArray(sx) ? sx : [sx]),
+      ]}
+    />
+  );
+}
+
 export function StatCard({
   label,
   value,
@@ -73,7 +128,10 @@ export function StatCard({
   tone = "primary",
   hint,
   href,
+  loading,
 }: {
+  /** Show shimmering placeholders for the figure and the hint. */
+  loading?: boolean;
   label: string;
   value: React.ReactNode;
   icon?: React.ReactNode;
@@ -113,11 +171,11 @@ export function StatCard({
         </Stack>
         <Typography sx={{ fontSize: { xs: 21, sm: 26, md: 30 }, fontWeight: 800, letterSpacing: "-0.02em", lineHeight: 1.1, fontVariantNumeric: "tabular-nums", wordBreak: "break-word" }}>
           {/* Figures count up when they arrive; anything else is shown as is. */}
-          {typeof value === "string" || typeof value === "number" ? <CountUp text={String(value)} duration={0.9} /> : value}
+          {loading ? <Shimmer variant="text" width="58%" /> : typeof value === "string" || typeof value === "number" ? <CountUp text={String(value)} duration={0.9} /> : value}
         </Typography>
         {hint && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, position: "relative", zIndex: 1, fontSize: { xs: 12, sm: 14 } }}>
-            {hint}
+            {loading ? <Shimmer variant="text" width="72%" /> : hint}
           </Typography>
         )}
       </CardContent>

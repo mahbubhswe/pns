@@ -17,7 +17,7 @@ import ArrowForwardRounded from "@mui/icons-material/ArrowForwardRounded";
 import ArticleRounded from "@mui/icons-material/ArticleRounded";
 import BadgeRounded from "@mui/icons-material/BadgeRounded";
 import PageGate from "@/components/dashboard/PageGate";
-import { SectionCard, StatCard, StatusChip, EmptyState, Grid } from "@/components/dashboard/ui";
+import { SectionCard, Shimmer, StatCard, StatusChip, EmptyState, Grid } from "@/components/dashboard/ui";
 import { IncomeExpenseChart, SingleBarChart } from "@/components/dashboard/charts";
 import { getJSON } from "@/lib/api";
 import { useAdmin } from "@/lib/useAdmin";
@@ -68,7 +68,7 @@ export default function DashboardPage() {
                 <>All applications are reviewed. Nice work!</>
               )
             ) : (
-              "Loading today's picture…"
+              <Shimmer variant="text" onDark width={{ xs: "90%", md: "70%" }} />
             )}
           </Typography>
           <Typography sx={{ mt: 1, opacity: 0.85 }}>
@@ -90,18 +90,19 @@ export default function DashboardPage() {
       </Card>
 
       <Grid min={220} fit sx={{ mb: 3 }}>
-        <StatCard label="Total members" value={s?.total ?? "—"} icon={<Groups2Rounded />} hint={s ? `${approvalRate}% approved` : " "} href={can("members.view") ? "/dashboard/membership" : undefined} />
-        <StatCard label="Approved" value={s?.active ?? "—"} tone="success" icon={<VerifiedRounded />} hint="Active members" href={can("members.view") ? "/dashboard/membership?status=active" : undefined} />
-        <StatCard label="Pending review" value={s?.pending ?? "—"} tone="warning" icon={<HourglassTopRounded />} hint="Need a decision" href={can("members.view") ? "/dashboard/membership?status=pending" : undefined} />
-        <StatCard label="Rejected" value={s?.inactive ?? "—"} tone="error" icon={<DoNotDisturbOnRounded />} hint="Not approved" href={can("members.view") ? "/dashboard/membership?status=inactive" : undefined} />
+        <StatCard loading={!s} label="Total members" value={s?.total ?? "—"} icon={<Groups2Rounded />} hint={s ? `${approvalRate}% approved` : " "} href={can("members.view") ? "/dashboard/membership" : undefined} />
+        <StatCard loading={!s} label="Approved" value={s?.active ?? "—"} tone="success" icon={<VerifiedRounded />} hint="Active members" href={can("members.view") ? "/dashboard/membership?status=active" : undefined} />
+        <StatCard loading={!s} label="Pending review" value={s?.pending ?? "—"} tone="warning" icon={<HourglassTopRounded />} hint="Need a decision" href={can("members.view") ? "/dashboard/membership?status=pending" : undefined} />
+        <StatCard loading={!s} label="Rejected" value={s?.inactive ?? "—"} tone="error" icon={<DoNotDisturbOnRounded />} hint="Not approved" href={can("members.view") ? "/dashboard/membership?status=inactive" : undefined} />
       </Grid>
 
       {showFinance && (
         <Grid min={220} fit sx={{ mb: 3 }}>
-          <StatCard label="Money in hand & bank" value={fin ? money(fin.totalBalance, { decimals: false }) : "—"} tone="info" icon={<AccountBalanceWalletRounded />} hint={fin ? `${fin.balances.length} cash/bank accounts` : " "} href="/dashboard/accounting" />
-          <StatCard label="Income this month" value={fin ? money(fin.month.income, { decimals: false }) : "—"} tone="success" icon={<TrendingUpRounded />} hint="Receipts recorded" />
-          <StatCard label="Spent this month" value={fin ? money(fin.month.expense, { decimals: false }) : "—"} tone="secondary" icon={<TrendingDownRounded />} hint="Payments recorded" />
+          <StatCard loading={!fin} label="Money in hand & bank" value={fin ? money(fin.totalBalance, { decimals: false }) : "—"} tone="info" icon={<AccountBalanceWalletRounded />} hint={fin ? `${fin.balances.length} cash/bank accounts` : " "} href="/dashboard/accounting" />
+          <StatCard loading={!fin} label="Income this month" value={fin ? money(fin.month.income, { decimals: false }) : "—"} tone="success" icon={<TrendingUpRounded />} hint="Receipts recorded" />
+          <StatCard loading={!fin} label="Spent this month" value={fin ? money(fin.month.expense, { decimals: false }) : "—"} tone="secondary" icon={<TrendingDownRounded />} hint="Payments recorded" />
           <StatCard
+            loading={!fin}
             label="This month's balance"
             value={fin ? money(fin.month.net, { decimals: false, sign: true }) : "—"}
             tone={fin && fin.month.net < 0 ? "error" : "primary"}
@@ -114,11 +115,11 @@ export default function DashboardPage() {
       <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", lg: "1.6fr 1fr" }, mb: 3 }}>
         {showFinance ? (
           <SectionCard title="Income vs expenditure" subtitle="Last 12 months, posted vouchers only" action={<Button component={Link} href="/dashboard/accounting/reports" size="small" endIcon={<ArrowForwardRounded />}>Reports</Button>}>
-            {fin ? <IncomeExpenseChart data={fin.trend} /> : <Box sx={{ height: 300 }} />}
+            {fin ? <IncomeExpenseChart data={fin.trend} /> : <ChartShimmer height={300} legend pairs />}
           </SectionCard>
         ) : (
           <SectionCard title="New registrations" subtitle="Applications received per month">
-            {s ? <SingleBarChart label="Registrations" data={s.monthly.map(m => ({ label: monthLabel(m.key), value: m.count }))} height={300} /> : <Box sx={{ height: 300 }} />}
+            {s ? <SingleBarChart label="Registrations" data={s.monthly.map(m => ({ label: monthLabel(m.key), value: m.count }))} height={300} /> : <ChartShimmer height={300} />}
           </SectionCard>
         )}
 
@@ -128,11 +129,28 @@ export default function DashboardPage() {
           noPad
           action={can("members.view") ? <Button component={Link} href="/dashboard/membership" size="small" endIcon={<ArrowForwardRounded />}>All</Button> : undefined}
         >
-          {s && s.recent.length === 0 ? (
+          {!s ? (
+            <Stack sx={{ px: 1, pb: 1 }}>
+              {[0, 1, 2, 3, 4].map(i => (
+                <Box key={i} sx={{ display: "flex", alignItems: "center", gap: 1.5, p: 1.5 }}>
+                  <Shimmer variant="circle" width={40} height={40} />
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography sx={{ fontSize: 14.5 }}>
+                      <Shimmer variant="text" width={`${46 + ((i * 13) % 30)}%`} />
+                    </Typography>
+                    <Typography variant="body2">
+                      <Shimmer variant="text" width={`${62 + ((i * 7) % 24)}%`} />
+                    </Typography>
+                  </Box>
+                  <Shimmer width={72} height={24} radius={99} />
+                </Box>
+              ))}
+            </Stack>
+          ) : s.recent.length === 0 ? (
             <EmptyState icon={<Groups2Rounded />} title="No applications yet" body="When plot owners register online, they'll appear here." />
           ) : (
             <Stack sx={{ px: 1, pb: 1 }}>
-              {(s?.recent || []).map(m => (
+              {s.recent.map(m => (
                 <Box
                   key={m.id}
                   component={Link}
@@ -161,13 +179,14 @@ export default function DashboardPage() {
       <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" } }}>
         {showFinance && (
           <SectionCard title="New registrations" subtitle="Applications received per month">
-            {s ? <SingleBarChart label="Registrations" data={s.monthly.map(m => ({ label: monthLabel(m.key), value: m.count }))} /> : <Box sx={{ height: 240 }} />}
+            {s ? <SingleBarChart label="Registrations" data={s.monthly.map(m => ({ label: monthLabel(m.key), value: m.count }))} /> : <ChartShimmer height={240} />}
           </SectionCard>
         )}
         <SectionCard title="At a glance" subtitle={`Updated ${formatDate(new Date())}`}>
           <Stack spacing={1.5}>
-            <GlanceRow icon={<ArticleRounded />} label="Posts" value={s ? `${s.postsPublished} published · ${s.postsDraft} drafts` : "—"} href={can(["posts.view", "posts.manage"]) ? "/dashboard/posts" : undefined} />
-            <GlanceRow icon={<BadgeRounded />} label="Staff accounts" value={s ? `${s.adminUsers} people` : "—"} href={can(["users.view", "users.manage"]) ? "/dashboard/users" : undefined} />
+            <GlanceRow icon={<ArticleRounded />} label="Posts" value={s ? `${s.postsPublished} published · ${s.postsDraft} drafts` : null} href={can(["posts.view", "posts.manage"]) ? "/dashboard/posts" : undefined} />
+            <GlanceRow icon={<BadgeRounded />} label="Staff accounts" value={s ? `${s.adminUsers} people` : null} href={can(["users.view", "users.manage"]) ? "/dashboard/users" : undefined} />
+            {showFinance && !fin && [0, 1].map(i => <GlanceRow key={i} icon={<AccountBalanceWalletRounded />} label={null} value={null} />)}
             {fin?.balances.map(b => (
               <GlanceRow key={b.id} icon={<AccountBalanceWalletRounded />} label={b.name} value={money(b.balance)} href="/dashboard/accounting" />
             ))}
@@ -181,15 +200,16 @@ export default function DashboardPage() {
   );
 }
 
-function GlanceRow({ icon, label, value, href }: { icon: React.ReactNode; label: string; value: string; href?: string }) {
+/** `null` for the label or value shows a shimmer in its place. */
+function GlanceRow({ icon, label, value, href }: { icon: React.ReactNode; label: string | null; value: string | null; href?: string }) {
   const inner = (
     <Stack direction="row" spacing={1.5} alignItems="center" sx={{ p: 1.25, borderRadius: 2.5, "&:hover": href ? { bgcolor: "action.hover" } : undefined }}>
       <Box sx={{ width: 36, height: 36, borderRadius: 2, display: "grid", placeItems: "center", bgcolor: "action.hover", color: "text.secondary" }}>{icon}</Box>
       <Typography sx={{ flex: 1, fontWeight: 600 }} noWrap>
-        {label}
+        {label ?? <Shimmer variant="text" width={130} />}
       </Typography>
       <Typography sx={{ fontWeight: 750, fontVariantNumeric: "tabular-nums" }} noWrap>
-        {value}
+        {value ?? <Shimmer variant="text" width={96} />}
       </Typography>
     </Stack>
   );
@@ -199,6 +219,33 @@ function GlanceRow({ icon, label, value, href }: { icon: React.ReactNode; label:
     </Box>
   ) : (
     inner
+  );
+}
+
+/** Bars where a chart will be: the same height as the chart (and its legend), so the card doesn't jump. */
+function ChartShimmer({ height, legend, pairs }: { height: number; legend?: boolean; pairs?: boolean }) {
+  const bars = [38, 56, 44, 70, 52, 82, 60, 48, 74, 58, 90, 66];
+  return (
+    <Box>
+      {legend && (
+        <Stack direction="row" spacing={2} sx={{ mb: 1 }}>
+          <Typography variant="body2">
+            <Shimmer variant="text" width={70} />
+          </Typography>
+          <Typography variant="body2">
+            <Shimmer variant="text" width={70} />
+          </Typography>
+        </Stack>
+      )}
+      <Box sx={{ height, display: "flex", alignItems: "flex-end", gap: { xs: 0.75, md: 1.5 }, px: { xs: 1, md: 3 }, pb: 3.5, pt: 2, borderBottom: "none" }}>
+        {bars.map((h, i) => (
+          <Box key={i} sx={{ flex: 1, height: "100%", display: "flex", alignItems: "flex-end", justifyContent: "center", gap: "3px" }}>
+            <Shimmer width={pairs ? "42%" : "62%"} height={`${h}%`} radius="6px 6px 2px 2px" />
+            {pairs && <Shimmer width="42%" height={`${Math.max(18, h - 22)}%`} radius="6px 6px 2px 2px" />}
+          </Box>
+        ))}
+      </Box>
+    </Box>
   );
 }
 
