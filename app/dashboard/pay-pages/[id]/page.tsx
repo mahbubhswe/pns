@@ -6,6 +6,7 @@ import useSWR from "swr";
 import { useParams, useRouter } from "next/navigation";
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Card,
@@ -14,6 +15,7 @@ import {
   Divider,
   FormControlLabel,
   IconButton,
+  InputAdornment,
   MenuItem,
   Snackbar,
   Stack,
@@ -36,15 +38,20 @@ import DeleteOutlineRounded from "@mui/icons-material/DeleteOutlineRounded";
 import ContentCopyRounded from "@mui/icons-material/ContentCopyRounded";
 import OpenInNewRounded from "@mui/icons-material/OpenInNewRounded";
 import DownloadRounded from "@mui/icons-material/DownloadRounded";
+import SearchRounded from "@mui/icons-material/SearchRounded";
+import BadgeRounded from "@mui/icons-material/BadgeRounded";
+import HowToRegRounded from "@mui/icons-material/HowToRegRounded";
+import Link from "next/link";
 import Swal from "sweetalert2";
 import PageGate from "@/components/dashboard/PageGate";
 import { Grid, PageHeader, SectionCard, StatCard } from "@/components/dashboard/ui";
 import ImageUploadButton from "@/components/dashboard/settings/ImageUploadButton";
+import PayPageReport from "@/components/paypage/PayPageReport";
 import { apiDelete, apiGet, apiPost, apiPut, errorMessage } from "@/lib/api";
 import { formatDate, money } from "@/lib/format";
 import { PAY_FIELD_TYPES, PAY_FIELD_TYPE_LABELS, PAY_PAGE_LIMITS, slugify, type PayFieldType } from "@/lib/shared/paypage";
 import { PAYMENT_STATUS_LABELS } from "@/lib/shared/membership";
-import type { PagePaymentDto, PagePaymentsResponse, PayPageDto, PayPageResponse } from "@/types/api";
+import type { CardTemplatesResponse, CheckinResponse, PagePaymentDto, PagePaymentsResponse, PayPageDto, PayPageResponse, PayPagesResponse } from "@/types/api";
 
 type OptionRow = { id: string; label: string; amount: string };
 type FieldRow = { id: string; label: string; type: PayFieldType; required: boolean; choices: string };
@@ -61,6 +68,10 @@ type Form = {
   closesAt: string;
   maxQuantity: string;
   thankYou: string;
+  category: string;
+  eventDate: string;
+  venue: string;
+  cardTemplateId: number | "";
 };
 
 const newId = () => Math.random().toString(36).slice(2, 10);
@@ -77,6 +88,10 @@ const EMPTY: Form = {
   closesAt: "",
   maxQuantity: "",
   thankYou: "Thank you! We look forward to seeing you.",
+  category: "",
+  eventDate: "",
+  venue: "",
+  cardTemplateId: "",
 };
 
 /** ISO → value for <input type="datetime-local"> in the browser's time zone. */
@@ -101,6 +116,10 @@ function toForm(p: PayPageDto): Form {
     closesAt: toLocalInput(p.closesAt),
     maxQuantity: p.maxQuantity === null ? "" : String(p.maxQuantity),
     thankYou: p.thankYou,
+    category: p.category,
+    eventDate: toLocalInput(p.eventDate),
+    venue: p.venue,
+    cardTemplateId: p.cardTemplateId ?? "",
   };
 }
 
@@ -124,6 +143,10 @@ function toBody(f: Form) {
     closesAt: f.closesAt ? new Date(f.closesAt).toISOString() : "",
     maxQuantity: f.maxQuantity,
     thankYou: f.thankYou,
+    category: f.category,
+    eventDate: f.eventDate ? new Date(f.eventDate).toISOString() : "",
+    venue: f.venue,
+    cardTemplateId: f.cardTemplateId,
   };
 }
 
@@ -131,7 +154,7 @@ const csvCell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
 
 function downloadCsv(page: PayPageDto, payments: PagePaymentDto[]) {
   const questions = page.fields.map(f => f.label);
-  const head = ["Reference", "Name", "Phone", "Email", "Items", "Quantity", "Amount (BDT)", "Status", "Paid with", "Paid on", "Submitted", ...questions];
+  const head = ["Reference", "Name", "Phone", "Email", "Items", "Quantity", "Amount (BDT)", "Status", "Paid with", "Paid on", "Submitted", "Arrived", ...questions];
   const rows = payments.map(p => [
     p.ref,
     p.name,
@@ -144,6 +167,7 @@ function downloadCsv(page: PayPageDto, payments: PagePaymentDto[]) {
     p.channel ?? "",
     p.paidAt ? new Date(p.paidAt).toLocaleString() : "",
     new Date(p.createdAt).toLocaleString(),
+    p.checkedInAt ? new Date(p.checkedInAt).toLocaleString() : "",
     ...questions.map(q => p.answers.find(a => a.label === q)?.value ?? ""),
   ]);
   // BOM so Excel opens Bangla text correctly.
@@ -167,6 +191,32 @@ export default function PayPageEditor() {
   const [toast, setToast] = useState<{ open: boolean; msg: string; sev: "success" | "error" }>({ open: false, msg: "", sev: "success" });
   const page = data?.page;
   const payments = data?.payments ?? [];
+  // For the category suggestions and the card choice.
+  const { data: allPages } = useSWR<PayPagesResponse>("/api/admin/pay-pages", apiGet);
+  const { data: cards } = useSWR<CardTemplatesResponse>("/api/admin/card-templates", apiGet);
+  const categories = Array.from(new Set((allPages?.pages ?? []).map(p => p.category).filter(Boolean))).sort();
+  const [query, setQuery] = useState("");
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const q = query.trim().toLowerCase();
+  const shownPayments = q ? payments.filter(p => [p.ref, p.name, p.phone, p.email ?? ""].some(v => v.toLowerCase().includes(q))) : payments;
+  const paidCount = payments.filter(p => p.status === "PAID").length;
+  const arrivedCount = payments.filter(p => p.checkedInAt).length;
+
+  /** Check someone in (or undo it) from the list, for a gate without a phone to scan with. */
+  async function setArrived(p: PagePaymentDto, arrived: boolean) {
+    if (!p.cardToken) return;
+    setBusyId(p.id);
+    try {
+      const url = `/api/admin/checkin/${p.cardToken}`;
+      const res = arrived ? await apiPost<CheckinResponse>(url, {}) : await apiDelete<CheckinResponse>(url);
+      await mutate();
+      if (arrived && res.already) setToast({ open: true, msg: `${p.name} was already checked in`, sev: "error" });
+    } catch (err) {
+      setToast({ open: true, msg: errorMessage(err, "Could not update the check-in"), sev: "error" });
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   useEffect(() => {
     if (page) setForm(toForm(page));
@@ -257,6 +307,7 @@ export default function PayPageEditor() {
           <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }}>
             <Tab label="Settings" />
             <Tab label={`Payments (${payments.length})`} />
+            <Tab label="Report" />
           </Tabs>
         </>
       )}
@@ -373,6 +424,48 @@ export default function PayPageEditor() {
             )}
           </SectionCard>
 
+          <SectionCard title="Event and card" subtitle="For reports, and for the card people download after paying. Leave empty for dues or donations.">
+            <Stack spacing={2}>
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+                <Autocomplete
+                  freeSolo
+                  fullWidth
+                  options={categories}
+                  value={form.category}
+                  onInputChange={(_, v) => set("category", v)}
+                  renderInput={params => <TextField {...params} label="Category" placeholder="Picnic" helperText="Pick one you used before, or type a new one. Reports group pages by it." />}
+                />
+                <TextField
+                  select
+                  label="Card people get"
+                  value={form.cardTemplateId}
+                  onChange={e => set("cardTemplateId", e.target.value === "" ? "" : Number(e.target.value))}
+                  fullWidth
+                  helperText={
+                    <>
+                      Design cards in{" "}
+                      <Link href="/dashboard/card-templates" target="_blank">
+                        Card templates
+                      </Link>
+                      .
+                    </>
+                  }
+                >
+                  <MenuItem value="">No card</MenuItem>
+                  {(cards?.templates ?? []).map(t => (
+                    <MenuItem key={t.id} value={t.id}>
+                      {t.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              </Stack>
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+                <TextField label="Event date & time" type="datetime-local" value={form.eventDate} onChange={e => set("eventDate", e.target.value)} fullWidth InputLabelProps={{ shrink: true }} helperText="Printed on the card." />
+                <TextField label="Venue" value={form.venue} onChange={e => set("venue", e.target.value)} fullWidth placeholder="Purbachal Club Ground" helperText="Printed on the card." />
+              </Stack>
+            </Stack>
+          </SectionCard>
+
           <SectionCard title="Who and when">
             <Stack spacing={2}>
               <FormControlLabel control={<Switch checked={form.isOpen} onChange={e => set("isOpen", e.target.checked)} />} label="Taking payments (switch off to close the page)" />
@@ -404,13 +497,31 @@ export default function PayPageEditor() {
             )}
           </Stack>
         </Stack>
+      ) : tab === 2 && page ? (
+        <PayPageReport page={page} payments={payments} />
       ) : (
         <Card>
-          <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ p: 2 }}>
-            <Typography sx={{ fontWeight: 800 }}>Everyone who submitted this page</Typography>
-            <Button size="small" startIcon={<DownloadRounded />} disabled={!page || payments.length === 0} onClick={() => page && downloadCsv(page, payments)}>
-              Download (Excel/CSV)
-            </Button>
+          <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} alignItems={{ md: "center" }} justifyContent="space-between" sx={{ p: 2 }}>
+            <Box>
+              <Typography sx={{ fontWeight: 800 }}>Everyone who submitted this page</Typography>
+              <Typography variant="body2" color="text.secondary">
+                {paidCount} paid, {arrivedCount} checked in
+              </Typography>
+            </Box>
+            <Stack direction="row" spacing={1} alignItems="center">
+              <TextField
+                size="small"
+                placeholder="Search name, phone, reference"
+                value={query}
+                onChange={e => setQuery(e.target.value)}
+                inputProps={{ "aria-label": "Search payments" }}
+                InputProps={{ startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> }}
+                sx={{ width: { xs: "100%", md: 280 } }}
+              />
+              <Button size="small" startIcon={<DownloadRounded />} disabled={!page || payments.length === 0} onClick={() => page && downloadCsv(page, payments)} sx={{ flexShrink: 0 }}>
+                Excel
+              </Button>
+            </Stack>
           </Stack>
           {payments.length === 0 ? (
             <Typography color="text.secondary" sx={{ p: 3, pt: 0 }}>
@@ -429,10 +540,11 @@ export default function PayPageEditor() {
                     <TableCell>Status</TableCell>
                     <TableCell>Date</TableCell>
                     <TableCell>Answers</TableCell>
+                    <TableCell align="right">At the gate</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {payments.map(p => (
+                  {shownPayments.map(p => (
                     <TableRow key={p.id} hover>
                       <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap" }}>{p.ref}</TableCell>
                       <TableCell>
@@ -458,6 +570,28 @@ export default function PayPageEditor() {
                             <b>{a.label}:</b> {a.value}
                           </Typography>
                         ))}
+                      </TableCell>
+                      <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
+                        {p.status === "PAID" && (
+                          <Stack direction="row" spacing={0.5} justifyContent="flex-end" alignItems="center">
+                            {p.cardUrl && (
+                              <Tooltip title="Open their card">
+                                <IconButton size="small" component="a" href={p.cardUrl} target="_blank" rel="noreferrer" aria-label={`Open the card of ${p.name}`}>
+                                  <BadgeRounded fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                            )}
+                            {p.checkedInAt ? (
+                              <Tooltip title={`Arrived ${new Date(p.checkedInAt).toLocaleString()}. Click to undo.`}>
+                                <Chip size="small" color="success" icon={<HowToRegRounded />} label="Arrived" onClick={() => setArrived(p, false)} disabled={busyId === p.id} />
+                              </Tooltip>
+                            ) : (
+                              <Button size="small" variant="outlined" onClick={() => setArrived(p, true)} disabled={busyId === p.id || !p.cardToken}>
+                                Check in
+                              </Button>
+                            )}
+                          </Stack>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}

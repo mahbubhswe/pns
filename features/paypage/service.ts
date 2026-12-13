@@ -41,6 +41,10 @@ export function toPayPageDto(p: PaymentPage, stats?: PayPageStats): PayPageDto {
     closesAt: iso(p.closesAt),
     maxQuantity: p.maxQuantity ?? null,
     thankYou: p.thankYou,
+    category: p.category,
+    eventDate: iso(p.eventDate),
+    venue: p.venue,
+    cardTemplateId: p.cardTemplateId ?? null,
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
     stats: s,
@@ -51,7 +55,14 @@ export function toPayPageDto(p: PaymentPage, stats?: PayPageStats): PayPageDto {
 type Item = { optionId: string; label: string; amount: number; qty: number };
 type Answer = { fieldId: string; label: string; value: string };
 
-export function toPagePaymentDto(x: PagePayment): PagePaymentDto {
+/** 32 hex characters: the secret part of a card link and of its QR code. */
+export const newCardToken = () => randomBytes(16).toString("hex");
+
+/** Link to a payment's card: only once it is paid, and only when its page hands out cards. */
+export const cardUrlFor = (x: Pick<PagePayment, "status" | "cardToken">, pageHasCard: boolean) =>
+  pageHasCard && x.status === "PAID" && x.cardToken ? `/card/${x.cardToken}` : null;
+
+export function toPagePaymentDto(x: PagePayment, pageHasCard = false): PagePaymentDto {
   return {
     id: x.id,
     ref: x.ref ?? "",
@@ -68,7 +79,21 @@ export function toPagePaymentDto(x: PagePayment): PagePaymentDto {
     channel: x.channel ?? null,
     paidAt: iso(x.paidAt),
     createdAt: x.createdAt.toISOString(),
+    cardToken: x.cardToken ?? null,
+    cardUrl: cardUrlFor(x, pageHasCard),
+    checkedInAt: iso(x.checkedInAt),
   };
+}
+
+/** Payments made before cards existed have no token yet: give paid ones a token. */
+async function withCardTokens<T extends PagePayment>(rows: T[]): Promise<T[]> {
+  for (const r of rows) {
+    if (r.status !== "PAID" || r.cardToken) continue;
+    const cardToken = newCardToken();
+    await prisma.pagePayment.update({ where: { id: r.id }, data: { cardToken } });
+    r.cardToken = cardToken;
+  }
+  return rows;
 }
 
 // ---------------------------------------------------------------------------
@@ -110,7 +135,17 @@ function pageData(input: SavePayPageInput) {
     closesAt: input.closesAt,
     maxQuantity: input.maxQuantity,
     thankYou: input.thankYou,
+    category: input.category,
+    eventDate: input.eventDate,
+    venue: input.venue,
+    cardTemplateId: input.cardTemplateId,
   };
+}
+
+async function assertCardTemplate(id: number | null) {
+  if (id && !(await prisma.cardTemplate.findUnique({ where: { id }, select: { id: true } }))) {
+    throw ApiError.badRequest("The chosen card template no longer exists.");
+  }
 }
 
 async function assertSlugFree(slug: string, exceptId?: number) {
@@ -120,6 +155,7 @@ async function assertSlugFree(slug: string, exceptId?: number) {
 
 export async function createPayPage(input: SavePayPageInput, createdById: number): Promise<PayPageDto> {
   await assertSlugFree(input.slug);
+  await assertCardTemplate(input.cardTemplateId);
   const page = await prisma.paymentPage.create({ data: { ...pageData(input), createdById } });
   return toPayPageDto(page);
 }
@@ -127,6 +163,7 @@ export async function createPayPage(input: SavePayPageInput, createdById: number
 export async function updatePayPage(id: number, input: SavePayPageInput): Promise<PayPageDto> {
   if (!(await prisma.paymentPage.findUnique({ where: { id }, select: { id: true } }))) throw ApiError.notFound("Payment page not found");
   await assertSlugFree(input.slug, id);
+  await assertCardTemplate(input.cardTemplateId);
   await prisma.paymentPage.update({ where: { id }, data: pageData(input) });
   return getPayPage(id);
 }
@@ -139,8 +176,9 @@ export async function deletePayPage(id: number): Promise<void> {
 }
 
 export async function listPagePayments(pageId: number): Promise<PagePaymentDto[]> {
-  const rows = await prisma.pagePayment.findMany({ where: { pageId }, orderBy: { createdAt: "desc" }, take: 2000 });
-  return rows.map(toPagePaymentDto);
+  const page = await prisma.paymentPage.findUnique({ where: { id: pageId }, select: { cardTemplateId: true } });
+  const rows = await withCardTokens(await prisma.pagePayment.findMany({ where: { pageId }, orderBy: { createdAt: "desc" }, take: 5000 }));
+  return rows.map(r => toPagePaymentDto(r, Boolean(page?.cardTemplateId)));
 }
 
 // ---------------------------------------------------------------------------
@@ -260,6 +298,7 @@ export async function submitPayPage(
       answers: answers as unknown as Prisma.InputJsonValue,
       quantity,
       amount,
+      cardToken: newCardToken(),
     },
   });
   const ref = formatPaymentRef(created.id, created.createdAt);
@@ -281,17 +320,24 @@ export async function submitPayPage(
 // ---------------------------------------------------------------------------
 // Gateway callbacks
 
-export type PagePaymentOutcome = { payment: PagePayment | null; slug: string | null; paid: boolean };
+export type PagePaymentOutcome = {
+  payment: PagePayment | null;
+  slug: string | null;
+  paid: boolean;
+  /** Set when it is paid and its page hands out a card: lets the result page offer the download. */
+  cardToken?: string | null;
+};
 
 /** Record a gateway-validated payment. Safe to call twice (success redirect + IPN). */
-export async function confirmPagePayment(v: ValidatedPayment, siteName: string): Promise<PagePaymentOutcome> {
+export async function confirmPagePayment(v: ValidatedPayment, siteName: string, origin = ""): Promise<PagePaymentOutcome> {
   const payment = await prisma.pagePayment.findUnique({ where: { tranId: v.tranId }, include: { page: true } });
   if (!payment) {
     logger.warn("Page payment for an unknown transaction", { tranId: v.tranId });
     return { payment: null, slug: null, paid: false };
   }
   const slug = payment.page.slug;
-  if (payment.status === "PAID") return { payment, slug, paid: true };
+  const cardToken = payment.page.cardTemplateId ? (payment.cardToken ?? null) : null;
+  if (payment.status === "PAID") return { payment, slug, paid: true, cardToken };
   if (v.currency !== "BDT" || v.amount + 0.001 < payment.amount) {
     logger.warn("Page payment amount mismatch", { paymentId: payment.id, amount: v.amount, expected: payment.amount, currency: v.currency });
     return { payment, slug, paid: false };
@@ -302,14 +348,15 @@ export async function confirmPagePayment(v: ValidatedPayment, siteName: string):
   });
   if (res.count === 1 && payment.email) {
     const items = (payment.items as unknown as Item[]).map(i => `${i.label} × ${i.qty}`).join(", ");
+    const cardLink = cardToken && origin ? `${origin}/card/${cardToken}` : "";
     await sendMail({
       to: payment.email,
       subject: `Payment received: ${payment.page.title}`,
-      html: `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#12241D;max-width:520px"><p>Dear ${escapeHtml(payment.name)},</p><p>We received your payment of <b>BDT ${payment.amount.toLocaleString("en-IN")}</b> for <b>${escapeHtml(payment.page.title)}</b> (${escapeHtml(items)}).</p><p>Your reference number is <b>${escapeHtml(payment.ref ?? "")}</b>. Please keep it.</p><p>${escapeHtml(payment.page.thankYou)}</p><p>${escapeHtml(siteName)}</p></div>`,
-      text: `Dear ${payment.name},\n\nWe received your payment of BDT ${payment.amount} for ${payment.page.title} (${items}).\nReference: ${payment.ref}\n\n${payment.page.thankYou}\n\n${siteName}`,
+      html: `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#12241D;max-width:520px"><p>Dear ${escapeHtml(payment.name)},</p><p>We received your payment of <b>BDT ${payment.amount.toLocaleString("en-IN")}</b> for <b>${escapeHtml(payment.page.title)}</b> (${escapeHtml(items)}).</p><p>Your reference number is <b>${escapeHtml(payment.ref ?? "")}</b>. Please keep it.</p>${cardLink ? `<p style="margin:22px 0"><a href="${escapeHtml(cardLink)}" style="background:#1F6B4F;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold">Download your card</a></p><p style="color:#5B6B64;font-size:13px">Bring the card with you (on your phone or printed). Anyone with this link can open it, so don't share it.</p>` : ""}<p>${escapeHtml(payment.page.thankYou)}</p><p>${escapeHtml(siteName)}</p></div>`,
+      text: `Dear ${payment.name},\n\nWe received your payment of BDT ${payment.amount} for ${payment.page.title} (${items}).\nReference: ${payment.ref}\n${cardLink ? `\nYour card: ${cardLink}\n` : ""}\n${payment.page.thankYou}\n\n${siteName}`,
     }).catch(err => logger.error("Page payment email failed", { paymentId: payment.id, error: String(err) }));
   }
-  return { payment, slug, paid: true };
+  return { payment, slug, paid: true, cardToken };
 }
 
 export async function markPagePaymentFailed(tranId: string): Promise<PagePaymentOutcome> {
@@ -320,10 +367,15 @@ export async function markPagePaymentFailed(tranId: string): Promise<PagePayment
 }
 
 /** What the result page shows for a reference (after the gateway sends the visitor back). */
-export async function getPaymentReceipt(ref: string): Promise<{ title: string; slug: string; thankYou: string; amount: number; status: PagePayment["status"] } | null> {
+export async function getPaymentReceipt(
+  ref: string,
+  cardToken?: string | null
+): Promise<{ title: string; slug: string; thankYou: string; amount: number; status: PagePayment["status"]; cardUrl: string | null } | null> {
   const payment = await prisma.pagePayment.findUnique({ where: { ref }, include: { page: true } });
   if (!payment) return null;
-  return { title: payment.page.title, slug: payment.page.slug, thankYou: payment.page.thankYou, amount: payment.amount, status: payment.status };
+  // The reference alone is guessable, so the card link is given only to someone who already holds its token.
+  const cardUrl = cardToken && cardToken === payment.cardToken ? cardUrlFor(payment, Boolean(payment.page.cardTemplateId)) : null;
+  return { title: payment.page.title, slug: payment.page.slug, thankYou: payment.page.thankYou, amount: payment.amount, status: payment.status, cardUrl };
 }
 
 function escapeHtml(value: string): string {
@@ -341,11 +393,13 @@ function escapeHtml(value: string): string {
 export async function listMemberPayments(memberId: number): Promise<MemberPaymentsResponse> {
   const user = await prisma.user.findUnique({ where: { id: memberId } });
   if (!user) throw ApiError.notFound("Member not found.");
-  const rows = await prisma.pagePayment.findMany({
-    where: { memberId, status: "PAID" },
-    include: { page: { select: { title: true } } },
-    orderBy: { createdAt: "desc" },
-  });
+  const rows = await withCardTokens(
+    await prisma.pagePayment.findMany({
+      where: { memberId, status: "PAID" },
+      include: { page: { select: { title: true, cardTemplateId: true } } },
+      orderBy: { createdAt: "desc" },
+    })
+  );
 
   const payments: MemberPaymentDto[] = rows.map(x => ({
     key: `page-${x.id}`,
@@ -361,6 +415,7 @@ export async function listMemberPayments(memberId: number): Promise<MemberPaymen
     channel: x.channel ?? null,
     tranId: x.tranId ?? null,
     date: (x.paidAt ?? x.createdAt).toISOString(),
+    cardUrl: cardUrlFor(x, Boolean(x.page.cardTemplateId)),
   }));
   payments.push({
     key: "membership",
@@ -373,6 +428,7 @@ export async function listMemberPayments(memberId: number): Promise<MemberPaymen
     channel: user.paymentChannel ?? (user.paymentMethod === "ONLINE" ? null : user.paymentMethod),
     tranId: user.paymentTranId ?? user.bkashTransactionId ?? user.bankAccountNumberFrom ?? null,
     date: (user.paidAt ?? user.createdAt).toISOString(),
+    cardUrl: null,
   });
   payments.sort((a, b) => b.date.localeCompare(a.date));
   return { payments, totalPaid: payments.reduce((sum, p) => sum + (p.status === "PAID" ? p.amount : 0), 0) };

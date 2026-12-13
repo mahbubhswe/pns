@@ -3,7 +3,7 @@
 // A member's payments, newest first. Used on the member's own profile and on
 // the dashboard's member page.
 import React from "react";
-import { Box, Chip, Skeleton, Stack, Typography } from "@mui/material";
+import { Box, Button, Chip, Skeleton, Stack, Typography } from "@mui/material";
 import { formatDate, money } from "@/lib/format";
 import { PAYMENT_STATUS_LABELS } from "@/lib/shared/membership";
 import type { MemberPaymentsResponse } from "@/types/api";
@@ -30,6 +30,11 @@ export default function PaymentHistory({ data }: { data?: MemberPaymentsResponse
               {[formatDate(p.date), p.detail, p.channel, p.tranId || p.ref].filter(Boolean).join(" · ")}
             </Typography>
           </Box>
+          {p.cardUrl && (
+            <Button size="small" variant="outlined" component="a" href={p.cardUrl} target="_blank" rel="noreferrer" sx={{ flexShrink: 0 }}>
+              Card
+            </Button>
+          )}
           <Chip size="small" variant="outlined" color={COLOR[p.status]} label={PAYMENT_STATUS_LABELS[p.status]} />
           <Typography variant="body2" sx={{ fontWeight: 700, fontVariantNumeric: "tabular-nums", minWidth: 84, textAlign: "right" }}>
             {money(p.amount, { decimals: false })}

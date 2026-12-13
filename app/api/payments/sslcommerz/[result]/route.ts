@@ -35,9 +35,11 @@ export const POST = route<Params>(async (req, { params }) => {
       // Payment page (event, dues, donation…)
       if (isPagePaymentTran(v?.tranId ?? postedTran)) {
         const { site } = await getPublicSettings();
-        const outcome = v ? await confirmPagePayment(v, site.name) : { payment: null, slug: null, paid: false };
+        const outcome = v ? await confirmPagePayment(v, site.name, origin) : { payment: null, slug: null, paid: false, cardToken: null };
         if (result === "ipn") return json({ ok: true });
-        return toPage(outcome.paid ? "success" : "failed", outcome.payment?.ref ?? get("value_a"));
+        // The card token goes only to the payer's own browser, so only they are offered the download.
+        const card = outcome.paid && outcome.cardToken ? `&card=${outcome.cardToken}` : "";
+        return NextResponse.redirect(`${origin}/pay/result?status=${outcome.paid ? "success" : "failed"}${withRef(outcome.payment?.ref ?? get("value_a"))}${card}`, 303);
       }
 
       // Membership fee

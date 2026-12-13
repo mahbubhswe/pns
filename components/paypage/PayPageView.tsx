@@ -225,7 +225,7 @@ export function PayResultView({
   status,
   receipt,
   ...chrome
-}: PublicChrome & { status: keyof typeof RESULT; receipt: { ref: string; title: string; slug: string; thankYou: string; amount: number } | null }) {
+}: PublicChrome & { status: keyof typeof RESULT; receipt: { ref: string; title: string; slug: string; thankYou: string; amount: number; cardUrl?: string | null } | null }) {
   const v = RESULT[status];
   return (
     <PublicShell {...chrome}>
@@ -257,7 +257,12 @@ export function PayResultView({
                 Try again
               </Button>
             )}
-            <Button component={Link} href="/" variant={status === "success" ? "contained" : "outlined"} size="large">
+            {status === "success" && receipt?.cardUrl && (
+              <Button component={Link} href={receipt.cardUrl} variant="contained" size="large">
+                Get your card
+              </Button>
+            )}
+            <Button component={Link} href="/" variant={status === "success" && !receipt?.cardUrl ? "contained" : "outlined"} size="large">
               Home
             </Button>
           </Stack>

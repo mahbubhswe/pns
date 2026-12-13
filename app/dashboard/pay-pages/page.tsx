@@ -2,7 +2,7 @@
 
 // Dashboard → Website → Payment pages: pages the committee builds to collect
 // money online (events, picnics, yearly dues, donations).
-import React from "react";
+import React, { useState } from "react";
 import useSWR from "swr";
 import Link from "next/link";
 import { Alert, Box, Button, Card, Chip, CircularProgress, Stack, Typography } from "@mui/material";
@@ -24,7 +24,11 @@ const STATES = {
 
 export default function PayPagesPage() {
   const { data, error, isLoading } = useSWR<PayPagesResponse>("/api/admin/pay-pages", apiGet);
-  const pages = data?.pages ?? [];
+  const all = data?.pages ?? [];
+  const categories = Array.from(new Set(all.map(p => p.category).filter(Boolean))).sort();
+  const [category, setCategory] = useState("");
+  const pages = category ? all.filter(p => p.category === category) : all;
+  const total = pages.reduce((n, p) => n + p.stats.paidAmount, 0);
 
   return (
     <PageGate title="Payment pages" permission="paypages.manage">
@@ -47,7 +51,7 @@ export default function PayPagesPage() {
         <Box sx={{ display: "flex", justifyContent: "center", py: 6 }}>
           <CircularProgress />
         </Box>
-      ) : pages.length === 0 ? (
+      ) : all.length === 0 ? (
         <Card>
           <EmptyState
             icon={<PaymentsRounded />}
@@ -62,6 +66,18 @@ export default function PayPagesPage() {
         </Card>
       ) : (
         <Stack spacing={1.5}>
+          {categories.length > 0 && (
+            <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+              <Chip label="All" color={category === "" ? "primary" : "default"} variant={category === "" ? "filled" : "outlined"} onClick={() => setCategory("")} />
+              {categories.map(c => (
+                <Chip key={c} label={c} color={category === c ? "primary" : "default"} variant={category === c ? "filled" : "outlined"} onClick={() => setCategory(c)} />
+              ))}
+              <Box sx={{ flex: 1 }} />
+              <Typography variant="body2" color="text.secondary">
+                {pages.length} page{pages.length === 1 ? "" : "s"}, {money(total, { decimals: false })} collected
+              </Typography>
+            </Stack>
+          )}
           {pages.map(p => {
             const state = STATES[p.state];
             return (
@@ -72,6 +88,8 @@ export default function PayPagesPage() {
                       <Typography sx={{ fontWeight: 800, fontSize: 17 }}>{p.title}</Typography>
                       <Chip size="small" color={state.color} label={state.label} />
                       {p.membersOnly && <Chip size="small" variant="outlined" label="Members only" />}
+                      {p.category && <Chip size="small" variant="outlined" label={p.category} />}
+                      {p.cardTemplateId !== null && <Chip size="small" variant="outlined" label="Gives a card" />}
                     </Stack>
                     <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25, wordBreak: "break-all" }}>
                       /pay/{p.slug}
@@ -99,7 +117,7 @@ export default function PayPagesPage() {
                       View
                     </Button>
                     <Button component={Link} href={`/dashboard/pay-pages/${p.id}`} size="small" variant="outlined">
-                      Edit & payments
+                      Edit, payments & report
                     </Button>
                   </Stack>
                 </Stack>

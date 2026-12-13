@@ -358,11 +358,38 @@ model PaymentPage {
   /// Cap on the total quantity paid for (null = no limit).
   maxQuantity Int?
   thankYou    String    @default("")
+  /// Groups pages in reports, e.g. "Picnic", "Annual meeting". Free text.
+  category    String    @default("")
+  /// When and where the event takes place (printed on the card).
+  eventDate   DateTime?
+  venue       String    @default("")
+  /// The card payers can download; null = this page gives no card.
+  cardTemplateId Int?
+  cardTemplate   CardTemplate? @relation(fields: [cardTemplateId], references: [id], onDelete: SetNull)
   createdById Int?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
   payments PagePayment[]
+
+  @@index([category])
+}
+
+/// A card design (entry pass, ticket) that payment pages can hand out.
+model CardTemplate {
+  id         Int      @id @default(autoincrement())
+  name       String
+  /// Background image the details are printed on; null = the built-in plain design.
+  background String?
+  /// Pixel size of the card (taken from the background image).
+  width      Int      @default(1200)
+  height     Int      @default(750)
+  /// [{ key, x, y, size, color, bold, align }] — positions in % of the card.
+  fields     Json
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  pages PaymentPage[]
 }
 
 /// One submission of a payment page. UNPAID until the gateway confirms it.
@@ -388,6 +415,11 @@ model PagePayment {
   valId     String?
   channel   String?
   paidAt    DateTime?
+  /// Secret part of the card link and of the QR code printed on the card.
+  cardToken String?       @unique
+  /// Set when the card was checked at the gate.
+  checkedInAt   DateTime?
+  checkedInById Int?
   createdAt DateTime      @default(now())
 
   @@index([pageId, status])

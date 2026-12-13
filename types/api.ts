@@ -17,6 +17,7 @@ import type {
 } from "@/lib/shared/membership";
 import type { SiteSettings } from "@/lib/shared/settings";
 import type { PayField, PayOption, PayPageClosedReason } from "@/lib/shared/paypage";
+import type { CardData, CardTemplateShape } from "@/lib/shared/card";
 import type { PostAudience } from "@/lib/shared/posts";
 
 // ---------------------------------------------------------------------------
@@ -518,6 +519,12 @@ export type PayPageDto = {
   closesAt: string | null;
   maxQuantity: number | null;
   thankYou: string;
+  /** Groups pages in reports ("Picnic", "Annual meeting"); empty = none. */
+  category: string;
+  eventDate: string | null;
+  venue: string;
+  /** The card payers can download; null = no card. */
+  cardTemplateId: number | null;
   createdAt: string;
   updatedAt: string;
   stats: PayPageStats;
@@ -552,6 +559,8 @@ export type MemberPaymentDto = {
   tranId: string | null;
   /** When it was paid (or, if not paid, when it was started). */
   date: string;
+  /** Where the entry card for this payment can be opened; null = no card. */
+  cardUrl: string | null;
 };
 export type MemberPaymentsResponse = { payments: MemberPaymentDto[]; totalPaid: number };
 
@@ -571,7 +580,48 @@ export type PagePaymentDto = {
   channel: string | null;
   paidAt: string | null;
   createdAt: string;
+  /** Secret of the card link / QR code (staff only). */
+  cardToken: string | null;
+  /** Where the entry card can be opened; null when unpaid or the page has no card. */
+  cardUrl: string | null;
+  checkedInAt: string | null;
 };
+
+/** A card design payment pages can hand out. */
+export type CardTemplateDto = CardTemplateShape & {
+  id: number;
+  name: string;
+  /** Number of payment pages using it. */
+  usedBy: number;
+  updatedAt: string;
+};
+export type CardTemplatesResponse = { templates: CardTemplateDto[] };
+export type CardTemplateResponse = OkResponse & { template: CardTemplateDto };
+
+/** Everything the public card page needs to draw one payer's card. */
+export type CardViewDto = {
+  token: string;
+  title: string;
+  ref: string;
+  template: CardTemplateShape;
+  data: CardData;
+};
+
+/** What staff see when they scan a card at the gate. */
+export type CheckinDto = {
+  ref: string;
+  title: string;
+  name: string;
+  phone: string;
+  pnsId: string | null;
+  items: string;
+  quantity: number;
+  amount: number;
+  paid: boolean;
+  checkedInAt: string | null;
+  checkedInBy: string | null;
+};
+export type CheckinResponse = OkResponse & { checkin: CheckinDto; /** It had been checked in before this request. */ already: boolean };
 export type PayPagesResponse = { pages: PayPageDto[] };
 export type PayPageResponse = OkResponse & { page: PayPageDto };
 export type PagePaymentsResponse = { page: PayPageDto; payments: PagePaymentDto[] };

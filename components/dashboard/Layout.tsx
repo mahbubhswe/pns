@@ -90,6 +90,7 @@ export const navGroups: Array<{ title: string; icon: React.ReactNode; items: Nav
       { label: "Committee", href: "/dashboard/committee", icon: <Diversity3Rounded />, perm: "committee.manage" },
       { label: "Documents", href: "/dashboard/documents", icon: <FolderRounded />, perm: "documents.manage" },
       { label: "Payment pages", href: "/dashboard/pay-pages", icon: <PaymentsRounded />, perm: "paypages.manage" },
+      { label: "Card templates", href: "/dashboard/card-templates", icon: <BadgeRounded />, perm: "paypages.manage" },
       { label: "Registration guideline", href: "/dashboard/add-preview", icon: <PictureAsPdfRounded />, perm: "guideline.manage" },
     ],
   },

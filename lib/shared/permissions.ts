@@ -21,6 +21,7 @@ export const PERMISSIONS = [
   { key: "committee.manage", group: "Content", label: "Manage the executive committee page" },
   { key: "documents.manage", group: "Content", label: "Upload & manage society documents" },
   { key: "paypages.manage", group: "Content", label: "Create payment pages (events, dues) & see who paid" },
+  { key: "paypages.checkin", group: "Content", label: "Check people in at an event (scan their card)" },
   { key: "settings.manage", group: "Content", label: "Edit site settings & landing page" },
 
   { key: "accounting.view", group: "Accounting", label: "View accounts overview & vouchers" },

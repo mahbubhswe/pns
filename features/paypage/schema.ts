@@ -55,6 +55,17 @@ export const savePayPageSchema = z.object({
     .nullish()
     .transform(v => (v === "" || v === null || v === undefined ? null : v)),
   thankYou: z.string().trim().max(1000).default(""),
+  category: z.string().trim().max(60).default(""),
+  eventDate: z
+    .union([z.literal(""), z.string()])
+    .nullish()
+    .transform(v => (v ? new Date(v) : null))
+    .refine(d => d === null || !Number.isNaN(d.getTime()), "Invalid event date"),
+  venue: z.string().trim().max(160).default(""),
+  cardTemplateId: z
+    .union([z.literal(""), z.coerce.number().int().positive()])
+    .nullish()
+    .transform(v => (v === "" || v === null || v === undefined ? null : v)),
 });
 export type SavePayPageInput = z.infer<typeof savePayPageSchema>;
 
