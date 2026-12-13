@@ -100,6 +100,21 @@ export async function markPaymentFailed(tranId: string | null): Promise<User | n
   return user;
 }
 
+/** Record every online membership fee that is paid but not in the books yet. */
+export async function bookUnrecordedMembershipFees(): Promise<number> {
+  const paid = await prisma.user.findMany({ where: { paymentStatus: "PAID", paymentMethod: "ONLINE", paymentTranId: { not: null } }, take: 5000 });
+  if (paid.length === 0) return 0;
+  const booked = await prisma.voucher.findMany({
+    where: { type: "INCOME", status: { not: "VOID" }, OR: [{ reference: { in: paid.map(u => u.paymentTranId as string) } }, { memberId: { in: paid.map(u => u.id) } }] },
+    select: { reference: true, memberId: true },
+  });
+  const refs = new Set(booked.map(v => v.reference));
+  const members = new Set(booked.map(v => v.memberId));
+  let n = 0;
+  for (const u of paid) if (!refs.has(u.paymentTranId) && !members.has(u.id) && (await bookMembershipFee(u))) n++;
+  return n;
+}
+
 /**
  * Put a confirmed online membership fee into the society's books (an income
  * voucher), when an account for online payments is set in Site settings.

@@ -6,7 +6,7 @@
 import React, { useRef, useState } from "react";
 import useSWR from "swr";
 import Link from "next/link";
-import { Alert, Box, Button, Card, Container, Stack, Typography } from "@mui/material";
+import { Alert, Avatar, Box, Button, Card, Container, Stack, Typography } from "@mui/material";
 import DownloadRounded from "@mui/icons-material/DownloadRounded";
 import PrintRounded from "@mui/icons-material/PrintRounded";
 import CheckCircleRounded from "@mui/icons-material/CheckCircleRounded";
@@ -124,6 +124,7 @@ function CheckinPanel({ token }: { token: string }) {
   return (
     <Card sx={{ mb: 3, p: { xs: 2, md: 2.5 }, borderRadius: 3, border: 2, borderColor: !c.paid ? "error.main" : used ? "warning.main" : "success.main", ...noPrint }}>
       <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems={{ sm: "center" }}>
+        {c.photo && <Avatar src={c.photo} alt="" variant="rounded" sx={{ width: 84, height: 84, flexShrink: 0 }} />}
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase" }}>
             Gate check-in

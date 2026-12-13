@@ -119,7 +119,7 @@ export type GatewaySettingsDto = {
   /** Income head for membership fees; null = "Membership Fee". */
   incomeHeadId: number | null;
 };
-export type GatewaySettingsResponse = { gateway: GatewaySettingsDto };
+export type GatewaySettingsResponse = { gateway: GatewaySettingsDto; /** Earlier online payments just added to the accounts by this save. */ caughtUp?: number };
 
 /** Email (SMTP) settings as shown to admins (the password is never sent). */
 export type MailSettingsDto = {
@@ -614,6 +614,8 @@ export type CheckinDto = {
   name: string;
   phone: string;
   pnsId: string | null;
+  /** The member's photo, to compare with the person at the gate. */
+  photo: string | null;
   items: string;
   quantity: number;
   amount: number;
@@ -621,6 +623,7 @@ export type CheckinDto = {
   checkedInAt: string | null;
   checkedInBy: string | null;
 };
+export type ReissueCardResponse = OkResponse & { cardToken: string };
 export type CheckinResponse = OkResponse & { checkin: CheckinDto; /** It had been checked in before this request. */ already: boolean };
 export type PayPagesResponse = { pages: PayPageDto[] };
 export type PayPageResponse = OkResponse & { page: PayPageDto };

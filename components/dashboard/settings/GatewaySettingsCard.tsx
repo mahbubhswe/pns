@@ -40,7 +40,7 @@ export default function GatewaySettingsCard({ onSaved, onError }: { onSaved: (ms
       });
       await mutate(res, { revalidate: false });
       setForm(f => ({ ...f, storePassword: "" }));
-      onSaved("Online payment settings saved");
+      onSaved(res.caughtUp ? `Saved. ${res.caughtUp} earlier online payment${res.caughtUp === 1 ? " was" : "s were"} added to the accounts.` : "Online payment settings saved");
     } catch (err) {
       onError(errorMessage(err, "Could not save online payment settings"));
     } finally {
@@ -102,17 +102,20 @@ export default function GatewaySettingsCard({ onSaved, onError }: { onSaved: (ms
             <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
               <TextField
                 select
-                label="Record paid fees into"
+                label="Record online payments into"
+                required
                 value={form.incomeAccountId ?? ""}
                 onChange={e => setForm(f => ({ ...f, incomeAccountId: e.target.value === "" ? null : Number(e.target.value) }))}
                 fullWidth
                 helperText={
                   form.incomeAccountId
-                    ? "Each fee paid online is added to the accounts as income automatically."
-                    : "Choose the bank or cash account the gateway pays into. Until then, paid fees are not added to the accounts."
+                    ? "Every online payment (fees and payment pages) is added to the accounts as income automatically."
+                    : "Required. Choose the bank or cash account the gateway pays into."
                 }
               >
-                <MenuItem value="">Don&apos;t record automatically</MenuItem>
+                <MenuItem value="" disabled>
+                  Choose an account
+                </MenuItem>
                 {accounts.map(a => (
                   <MenuItem key={a.id} value={a.id}>
                     {a.name}
@@ -121,7 +124,8 @@ export default function GatewaySettingsCard({ onSaved, onError }: { onSaved: (ms
               </TextField>
               <TextField
                 select
-                label="Income head"
+                label="Income head for membership fees"
+                helperText="Payment pages use a head named after their category."
                 value={form.incomeHeadId ?? ""}
                 onChange={e => setForm(f => ({ ...f, incomeHeadId: e.target.value === "" ? null : Number(e.target.value) }))}
                 fullWidth

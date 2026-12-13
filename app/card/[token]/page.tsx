@@ -5,7 +5,7 @@ import { getCardView } from "@/features/paypage";
 import { getPublicSettings } from "@/features/settings";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Your card", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Your card", robots: { index: false, follow: false }, referrer: "no-referrer" };
 
 /** A payer's entry card, found by the secret token in its link / QR code. */
 export default async function Page({ params }: { params: Promise<{ token: string }> }) {

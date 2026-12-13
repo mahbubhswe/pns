@@ -7,7 +7,8 @@ import type { PagePayment, PaymentPage, Prisma } from "@/lib/generated/prisma";
 import { ApiError } from "@/lib/server/http/errors";
 import { logger } from "@/lib/server/logger";
 import { sendMail } from "@/lib/server/mail/mailer";
-import { getActiveGateway } from "@/features/payment/gateway";
+import { getActiveGateway, getGatewayConfig } from "@/features/payment/gateway";
+import { recordOnlineIncome } from "@/features/accounting/service";
 import { createCheckout, type ValidatedPayment } from "@/features/payment/sslcommerz";
 import { formatPaymentRef, type PayField, type PayOption, type PayPageClosedReason } from "@/lib/shared/paypage";
 import type { MemberPaymentDto, MemberPaymentsResponse, PagePaymentDto, PayPageDto, PayPageStats, PublicPayPageDto } from "@/types/api";
@@ -320,6 +321,46 @@ export async function submitPayPage(
 // ---------------------------------------------------------------------------
 // Gateway callbacks
 
+/** Income head used for pages without a category. */
+export const DEFAULT_ONLINE_HEAD = "Online collections";
+
+/**
+ * Put a paid page payment into the society's books: an income voucher in the
+ * account chosen for online payments, under the head named after the page's
+ * category. Safe to call again (one voucher per transaction). Never throws:
+ * a bookkeeping problem must not undo a real payment.
+ */
+export async function bookPagePayment(payment: PagePayment & { page: PaymentPage }): Promise<string | null> {
+  try {
+    const gw = await getGatewayConfig();
+    if (!gw.incomeAccountId || !payment.tranId || payment.status !== "PAID") return null;
+    const items = (Array.isArray(payment.items) ? (payment.items as unknown as Item[]) : []).map(i => (i.qty > 1 ? `${i.label} × ${i.qty}` : i.label)).join(", ");
+    return await recordOnlineIncome({
+      accountId: gw.incomeAccountId,
+      headName: payment.page.category || DEFAULT_ONLINE_HEAD,
+      amount: payment.amount,
+      partyName: payment.name,
+      reference: payment.tranId,
+      description: `${payment.page.title}: ${items}. Paid online${payment.channel ? ` (${payment.channel})` : ""}. ${payment.ref ?? ""}`.trim(),
+      memberId: payment.memberId,
+    });
+  } catch (err) {
+    logger.error("Could not record a page payment in the books", { paymentId: payment.id, error: String(err) });
+    return null;
+  }
+}
+
+/** Record every paid page payment that is not in the books yet (e.g. paid before an account was chosen). */
+export async function bookUnrecordedPagePayments(): Promise<number> {
+  const paid = await prisma.pagePayment.findMany({ where: { status: "PAID", tranId: { not: null } }, include: { page: true }, orderBy: { paidAt: "asc" }, take: 5000 });
+  if (paid.length === 0) return 0;
+  const booked = await prisma.voucher.findMany({ where: { type: "INCOME", status: { not: "VOID" }, reference: { in: paid.map(p => p.tranId as string) } }, select: { reference: true } });
+  const have = new Set(booked.map(v => v.reference));
+  let n = 0;
+  for (const p of paid) if (!have.has(p.tranId) && (await bookPagePayment(p))) n++;
+  return n;
+}
+
 export type PagePaymentOutcome = {
   payment: PagePayment | null;
   slug: string | null;
@@ -337,7 +378,11 @@ export async function confirmPagePayment(v: ValidatedPayment, siteName: string, 
   }
   const slug = payment.page.slug;
   const cardToken = payment.page.cardTemplateId ? (payment.cardToken ?? null) : null;
-  if (payment.status === "PAID") return { payment, slug, paid: true, cardToken };
+  if (payment.status === "PAID") {
+    // The second callback (redirect + IPN) retries the books in case the first attempt failed.
+    await bookPagePayment(payment);
+    return { payment, slug, paid: true, cardToken };
+  }
   if (v.currency !== "BDT" || v.amount + 0.001 < payment.amount) {
     logger.warn("Page payment amount mismatch", { paymentId: payment.id, amount: v.amount, expected: payment.amount, currency: v.currency });
     return { payment, slug, paid: false };
@@ -346,6 +391,8 @@ export async function confirmPagePayment(v: ValidatedPayment, siteName: string, 
     where: { id: payment.id, status: { not: "PAID" } },
     data: { status: "PAID", valId: v.valId, channel: v.channel || null, paidAt: new Date() },
   });
+  const channel = v.channel || null;
+  await bookPagePayment({ ...payment, status: "PAID", channel });
   if (res.count === 1 && payment.email) {
     const items = (payment.items as unknown as Item[]).map(i => `${i.label} × ${i.qty}`).join(", ");
     const cardLink = cardToken && origin ? `${origin}/card/${cardToken}` : "";

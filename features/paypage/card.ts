@@ -1,5 +1,6 @@
 // One payment's entry card, and checking it at the gate. The card is found by
 // its secret token (in the card link and in the QR code printed on the card).
+import { randomBytes } from "crypto";
 import { prisma } from "@/lib/prisma";
 import type { PagePayment, PaymentPage } from "@/lib/generated/prisma";
 import { ApiError } from "@/lib/server/http/errors";
@@ -15,11 +16,11 @@ const itemsText = (x: PagePayment) =>
 const eventDateText = (d: Date | null) =>
   d ? new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Dhaka" }).format(d) : "";
 
-async function pnsIdOf(memberId: number | null): Promise<string | null> {
+async function memberOf(memberId: number | null): Promise<{ pnsId: string | null; ownerPhoto: string | null } | null> {
   if (!memberId) return null;
-  const user = await prisma.user.findUnique({ where: { id: memberId }, select: { pnsId: true } });
-  return user?.pnsId ?? null;
+  return prisma.user.findUnique({ where: { id: memberId }, select: { pnsId: true, ownerPhoto: true } });
 }
+const pnsIdOf = async (memberId: number | null) => (await memberOf(memberId))?.pnsId ?? null;
 
 async function findPaid(token: string) {
   if (!TOKEN.test(token)) return null;
@@ -72,13 +73,15 @@ export async function getCardBackground(token: string): Promise<string | null> {
 // Gate check-in
 
 async function toCheckin(payment: PagePayment & { page: PaymentPage }): Promise<CheckinDto> {
+  const member = await memberOf(payment.memberId);
   const by = payment.checkedInById ? await prisma.managementUser.findUnique({ where: { id: payment.checkedInById }, select: { name: true } }) : null;
   return {
     ref: payment.ref ?? "",
     title: payment.page.title,
     name: payment.name,
     phone: payment.phone,
-    pnsId: await pnsIdOf(payment.memberId),
+    pnsId: member?.pnsId ?? null,
+    photo: member?.ownerPhoto ?? null,
     items: itemsText(payment),
     quantity: payment.quantity,
     amount: payment.amount,
@@ -110,4 +113,15 @@ export async function undoCheckIn(token: string): Promise<CheckinDto> {
   const payment = await findForCheckin(token);
   await prisma.pagePayment.update({ where: { id: payment.id }, data: { checkedInAt: null, checkedInById: null } });
   return toCheckin(await findForCheckin(token));
+}
+
+/**
+ * Give a payment a new card link and QR code; the old ones stop working at
+ * once. For a card that was shared, lost or photographed by someone else.
+ */
+export async function reissueCard(token: string): Promise<string> {
+  const payment = await findForCheckin(token);
+  const cardToken = randomBytes(16).toString("hex");
+  await prisma.pagePayment.update({ where: { id: payment.id }, data: { cardToken } });
+  return cardToken;
 }

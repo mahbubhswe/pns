@@ -64,6 +64,9 @@ export async function updateGatewaySettings(input: UpdateGatewayInput, updatedBy
   if (input.enabled && (!input.storeId || !storePasswordBox)) {
     throw ApiError.badRequest("Enter the Store ID and Store password before switching online payment on.");
   }
+  if (input.enabled && !input.incomeAccountId) {
+    throw ApiError.badRequest("Choose the bank or cash account online payments are recorded into. Every online payment goes into the accounts automatically.");
+  }
   if (input.incomeAccountId && !(await prisma.fundAccount.findUnique({ where: { id: input.incomeAccountId }, select: { id: true } }))) {
     throw ApiError.badRequest("The chosen cash/bank account no longer exists.");
   }

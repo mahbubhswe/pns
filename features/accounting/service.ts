@@ -442,9 +442,24 @@ const pendingFeeMembers = () =>
  * number, or null when it was already recorded or can't be (no such account,
  * no income head).
  */
+/** The income head with this name (any letter case); made on first use so nothing online goes unrecorded. */
+async function incomeHeadNamed(name: string) {
+  const clean = name.trim().slice(0, 80);
+  const found = await prisma.ledgerHead.findFirst({ where: { type: "INCOME", name: { equals: clean, mode: "insensitive" } } });
+  if (found) return found;
+  try {
+    return await prisma.ledgerHead.create({ data: { type: "INCOME", name: clean, description: "Added automatically for online payments." } });
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err;
+    return prisma.ledgerHead.findFirst({ where: { type: "INCOME", name: { equals: clean, mode: "insensitive" } } });
+  }
+}
+
 export async function recordOnlineIncome(opts: {
   accountId: number;
   headId?: number | null;
+  /** Used when no headId is given: the income head with this name, created if there is none yet. */
+  headName?: string | null;
   amount: number;
   partyName: string;
   reference: string;
@@ -454,7 +469,9 @@ export async function recordOnlineIncome(opts: {
   const account = await prisma.fundAccount.findUnique({ where: { id: opts.accountId } });
   const head = opts.headId
     ? await prisma.ledgerHead.findUnique({ where: { id: opts.headId } })
-    : await prisma.ledgerHead.findFirst({ where: { type: "INCOME", name: "Membership Fee" } });
+    : opts.headName
+      ? await incomeHeadNamed(opts.headName)
+      : await prisma.ledgerHead.findFirst({ where: { type: "INCOME", name: "Membership Fee" } });
   if (!account || !head || head.type !== "INCOME") return null;
   const already = await prisma.voucher.findFirst({ where: { type: "INCOME", reference: opts.reference, status: { not: "VOID" } }, select: { id: true } });
   if (already) return null;

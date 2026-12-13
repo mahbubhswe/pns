@@ -41,6 +41,7 @@ import DownloadRounded from "@mui/icons-material/DownloadRounded";
 import SearchRounded from "@mui/icons-material/SearchRounded";
 import BadgeRounded from "@mui/icons-material/BadgeRounded";
 import HowToRegRounded from "@mui/icons-material/HowToRegRounded";
+import AutorenewRounded from "@mui/icons-material/AutorenewRounded";
 import Link from "next/link";
 import Swal from "sweetalert2";
 import PageGate from "@/components/dashboard/PageGate";
@@ -51,7 +52,7 @@ import { apiDelete, apiGet, apiPost, apiPut, errorMessage } from "@/lib/api";
 import { formatDate, money } from "@/lib/format";
 import { PAY_FIELD_TYPES, PAY_FIELD_TYPE_LABELS, PAY_PAGE_LIMITS, slugify, type PayFieldType } from "@/lib/shared/paypage";
 import { PAYMENT_STATUS_LABELS } from "@/lib/shared/membership";
-import type { CardTemplatesResponse, CheckinResponse, PagePaymentDto, PagePaymentsResponse, PayPageDto, PayPageResponse, PayPagesResponse } from "@/types/api";
+import type { CardTemplatesResponse, CheckinResponse, ReissueCardResponse, PagePaymentDto, PagePaymentsResponse, PayPageDto, PayPageResponse, PayPagesResponse } from "@/types/api";
 
 type OptionRow = { id: string; label: string; amount: string };
 type FieldRow = { id: string; label: string; type: PayFieldType; required: boolean; choices: string };
@@ -201,6 +202,29 @@ export default function PayPageEditor() {
   const shownPayments = q ? payments.filter(p => [p.ref, p.name, p.phone, p.email ?? ""].some(v => v.toLowerCase().includes(q))) : payments;
   const paidCount = payments.filter(p => p.status === "PAID").length;
   const arrivedCount = payments.filter(p => p.checkedInAt).length;
+
+  /** A new card link and QR code for someone whose card was shared or lost. */
+  async function reissue(p: PagePaymentDto) {
+    if (!p.cardToken) return;
+    const ok = await Swal.fire({
+      title: `New card for ${p.name}?`,
+      text: "The card they have now stops working at once, everywhere it was saved or shared. Send them the new link afterwards.",
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonText: "Yes, replace the card",
+      confirmButtonColor: "#0F6E56",
+    });
+    if (!ok.isConfirmed) return;
+    try {
+      const res = await apiPost<ReissueCardResponse>(`/api/admin/checkin/${p.cardToken}/reissue`, {});
+      await mutate();
+      const url = `${origin}/card/${res.cardToken}`;
+      const copied = await navigator.clipboard?.writeText(url).then(() => true, () => false);
+      await Swal.fire({ icon: "success", title: "New card ready", text: `${copied ? "The new link is copied. " : ""}Send it to ${p.name}.`, input: "text", inputValue: url, inputAttributes: { readonly: "true" } });
+    } catch (err) {
+      setToast({ open: true, msg: errorMessage(err, "Could not replace the card"), sev: "error" });
+    }
+  }
 
   /** Check someone in (or undo it) from the list, for a gate without a phone to scan with. */
   async function setArrived(p: PagePaymentDto, arrived: boolean) {
@@ -433,7 +457,7 @@ export default function PayPageEditor() {
                   options={categories}
                   value={form.category}
                   onInputChange={(_, v) => set("category", v)}
-                  renderInput={params => <TextField {...params} label="Category" placeholder="Picnic" helperText="Pick one you used before, or type a new one. Reports group pages by it." />}
+                  renderInput={params => <TextField {...params} label="Category" placeholder="Picnic" helperText="Pick one you used before, or type a new one. Reports group pages by it, and the accounts record this page's payments under it." />}
                 />
                 <TextField
                   select
@@ -578,6 +602,13 @@ export default function PayPageEditor() {
                               <Tooltip title="Open their card">
                                 <IconButton size="small" component="a" href={p.cardUrl} target="_blank" rel="noreferrer" aria-label={`Open the card of ${p.name}`}>
                                   <BadgeRounded fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                            )}
+                            {p.cardUrl && (
+                              <Tooltip title="Replace the card (if it was shared or lost)">
+                                <IconButton size="small" onClick={() => reissue(p)} aria-label={`Replace the card of ${p.name}`}>
+                                  <AutorenewRounded fontSize="small" />
                                 </IconButton>
                               </Tooltip>
                             )}

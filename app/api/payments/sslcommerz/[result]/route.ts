@@ -44,9 +44,9 @@ export const POST = route<Params>(async (req, { params }) => {
 
       // Membership fee
       const outcome = await confirmPayment(v);
+      // Into the society's books. One voucher per transaction, so the second callback only retries a failure.
+      if (outcome.paid && outcome.user) await bookMembershipFee(outcome.user);
       if (outcome.newlyPaid && outcome.user) {
-        // Into the society's books (when an account for online payments is set).
-        await bookMembershipFee(outcome.user);
         // The application PDF + email go out once, when the payment is confirmed.
         await sendApplicationEmail(outcome.user).catch(err => logger.error("Application email failed", { error: String(err) }));
       }
