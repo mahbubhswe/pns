@@ -44,6 +44,7 @@ import axios from "axios";
 import ContentCopyRounded from "@mui/icons-material/ContentCopyRounded";
 import ApplicationReview, { FileThumb, type ReviewSection } from "@/components/register/ApplicationReview";
 import { MEMBER_TYPE_LABELS, OWNER_RELATIONS, isValidNid, type MemberType } from "@/lib/shared/membership";
+import { shrinkImage, tooBigMessage } from "@/components/register/shrink";
 import { DEFAULT_SITE_SETTINGS, visibleHomeSections, type SiteSettings } from "@/lib/shared/settings";
 import PublicHeader from "@/components/PublicHeader";
 import { publicCards } from "@/components/home/parts";
@@ -445,7 +446,15 @@ export default function PnsMembershipForm({
     if (locked || submitting) return;
     try {
       setSubmitting(true);
-      const formData = toFormData(v);
+      // Photos are made smaller first: the host refuses requests over about 4.5 MB.
+      const [ownershipProofFile, ownerPhoto] = await Promise.all([v.ownershipProofFile, v.ownerPhoto].map(f => (f ? shrinkImage(f) : null)));
+      const tooBig = tooBigMessage([ownershipProofFile, ownerPhoto]);
+      if (tooBig) {
+        setReviewOpen(false);
+        setToast({ open: true, msg: tooBig, sev: "error" });
+        return;
+      }
+      const formData = toFormData({ ...v, ownershipProofFile, ownerPhoto });
 
       const res = await axios.post("/api/auth/register", formData, {
         timeout: 60_000,
@@ -467,15 +476,18 @@ export default function PnsMembershipForm({
       setSubmittedOnce(true);
       setLocked(true);
     } catch (err: unknown) {
+      // Always a plain sentence: the host's own errors (e.g. "too large") carry an object, not text,
+      // and showing an object on the page crashes it.
       const msg = ((): string => {
+        const text = (x: unknown): string => (typeof x === "string" ? x.trim() : "");
         if (axios.isAxiosError(err)) {
-          const d = err.response?.data as any;
-          if (typeof d === "string") return d;
-          if (d?.message) return d.message;
-          if (d?.error) return d.error;
-          return err.message;
+          if (err.response?.status === 413) return "Your documents are too large to send. Please upload smaller files (under 4 MB together).";
+          const d = err.response?.data as { message?: unknown; error?: unknown } | string | undefined;
+          if (typeof d === "string") return d.length < 300 && !d.includes("<") ? d : "Could not submit the application. Please try again.";
+          const nested = d?.error && typeof d.error === "object" ? text((d.error as { message?: unknown }).message) : "";
+          return text(d?.message) || text(d?.error) || nested || (err.code === "ECONNABORTED" ? "The upload took too long. Please check your connection and try again." : err.message) || "Could not submit the application. Please try again.";
         }
-        return (err as Error).message;
+        return err instanceof Error && err.message ? err.message : "Could not submit the application. Please try again.";
       })();
 
       console.error(err);
@@ -915,7 +927,7 @@ export default function PnsMembershipForm({
                       // setField already marks touched and validates
                       setField("ownershipProofFile", f);
                     }}
-                    helper={"Max ~10MB. Clear scan or photo."}
+                    helper={"Clear scan or photo. Photos are made smaller automatically; a PDF must be under 4MB."}
                     errorText={showErr("ownershipProofFile")}
                   />
                 </Stack>
@@ -1055,7 +1067,7 @@ export default function PnsMembershipForm({
                         // setField already marks touched and validates
                         setField("ownerPhoto", f);
                       }}
-                      helper={"Passport-style photo as JPG, PNG or PDF (≤10MB)."}
+                      helper={"Passport-style photo as JPG or PNG."}
                       errorText={showErr("ownerPhoto")}
                     />
                   </Col>
