@@ -179,7 +179,7 @@ const ApplicationPDF: React.FC<ApplicationPDFProps> = ({ data }) => (
         <Text style={styles.subtitle}>Payment Information</Text>
         <View style={styles.field}>
           <Text style={styles.label}>Payment Method:</Text>
-          <Text style={styles.value}>{data.paymentMethod === "ONLINE" ? "Online (SSLCommerz)" : data.paymentMethod}</Text>
+          <Text style={styles.value}>{data.paymentMethod === "ONLINE" ? "Online (Moneybag)" : data.paymentMethod}</Text>
         </View>
         <View style={styles.field}>
           <Text style={styles.label}>Membership Fee:</Text>

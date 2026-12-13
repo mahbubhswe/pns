@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/server/http/errors";
 import { logger } from "@/lib/server/logger";
 import { getActiveGateway, getGatewayConfig, isTestTran, tranMark } from "./gateway";
 import { recordOnlineIncome } from "@/features/accounting/service";
-import { createCheckout, validatePayment, type ValidatedPayment } from "./sslcommerz";
+import { createCheckout, validatePayment, type ValidatedPayment } from "./moneybag";
 import type { StartPaymentInput } from "./schema";
 
 const lastTenDigits = (v: string) => v.replace(/\D/g, "").slice(-10);
@@ -26,13 +26,14 @@ export async function startPayment(user: User, origin: string, siteName: string)
   const tranId = newTranId(user.id, tranMark(gw));
   await prisma.user.update({ where: { id: user.id }, data: { paymentTranId: tranId, paymentMethod: "ONLINE" } });
 
-  const cb = `${origin}/api/payments/sslcommerz`;
+  const cb = `${origin}/api/payments/moneybag`;
+  const o = `?o=${encodeURIComponent(tranId)}`;
   return createCheckout(gw, {
     tranId,
     amount: user.membershipFee,
     productName: `${siteName} membership (${user.membershipType === "ASSOCIATE" ? "Associate" : "General"})`,
     customer: { name: user.ownerNameEnglish, email: user.email, phone: user.contactNumber, address: user.presentAddress },
-    urls: { success: `${cb}/success`, fail: `${cb}/fail`, cancel: `${cb}/cancel`, ipn: `${cb}/ipn` },
+    urls: { success: `${cb}/success${o}`, fail: `${cb}/fail${o}`, cancel: `${cb}/cancel${o}`, ipn: `${cb}/ipn${o}` },
     ref: user.applicationRef ?? "",
   });
 }
@@ -50,9 +51,9 @@ export async function findUnpaidApplication(input: StartPaymentInput): Promise<U
 export type PaymentOutcome = { user: User | null; paid: boolean; newlyPaid: boolean };
 
 /**
- * Ask the gateway about a `val_id` it posted to us. The answer (never the
- * posted fields) says which transaction was paid and how much; callers then
- * record it as a membership fee or a payment-page payment.
+ * Ask the gateway about a transaction id that came back to us. The answer
+ * (never what the browser brought) says which order was paid and how much;
+ * callers then record it as a membership fee or a payment-page payment.
  */
 export async function validateGatewayPayment(valId: string | null): Promise<ValidatedPayment | null> {
   const gw = await getActiveGateway();

@@ -1,11 +1,17 @@
 import { z } from "zod";
 
-/** Dashboard → Site settings → Online payment. An empty password keeps the saved one. */
+/** Dashboard → Site settings → Online payment. An empty API key keeps the saved one. */
 export const updateGatewaySchema = z.object({
   enabled: z.boolean(),
   sandbox: z.boolean(),
-  storeId: z.string().trim().max(100),
-  storePassword: z.string().trim().max(200).optional(),
+  apiKey: z.string().trim().max(400).optional(),
+  /** Live API address, in case Moneybag gives one other than the default. */
+  liveUrl: z
+    .string()
+    .trim()
+    .max(200)
+    .refine(v => v === "" || /^https:\/\/[a-z0-9.-]+$/i.test(v), "The live API address must look like https://api.moneybag.com.bd")
+    .default(""),
   /** Cash/bank account that online payments are recorded into (null = don't record automatically). */
   incomeAccountId: z.number().int().positive().nullable().default(null),
   /** Income head for membership fees (null = the "Membership Fee" head). */

@@ -106,14 +106,15 @@ export type RegisterMemberResponse = OkResponse & {
   paymentUrl: string;
 };
 
-/** Online payment gateway settings as shown to admins (the password is never sent). */
+/** Online payment gateway (Moneybag) settings as shown to admins (the API key is never sent). */
 export type GatewaySettingsDto = {
   enabled: boolean;
   sandbox: boolean;
-  storeId: string;
-  hasPassword: boolean;
-  /** A password is saved but can't be read (JWT_SECRET changed): enter it again. */
-  passwordUnreadable: boolean;
+  hasKey: boolean;
+  /** A key is saved but can't be read (JWT_SECRET changed): enter it again. */
+  keyUnreadable: boolean;
+  /** Address of the live API. */
+  liveUrl: string;
   /** Cash/bank account online payments are recorded into; null = not recorded automatically. */
   incomeAccountId: number | null;
   /** Income head for membership fees; null = "Membership Fee". */

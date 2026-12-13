@@ -4,7 +4,7 @@ import { bookUnrecordedMembershipFees, getGatewaySettings, updateGatewaySchema, 
 import { bookUnrecordedPagePayments } from "@/features/paypage";
 import type { GatewaySettingsResponse } from "@/types/api";
 
-/** Online payment (SSLCommerz) credentials. The password is write-only. */
+/** Online payment (Moneybag) credentials. The API key is write-only. */
 export const GET = route(async req => {
   await requirePermission(req, "settings.manage");
   const body: GatewaySettingsResponse = { gateway: await getGatewaySettings() };

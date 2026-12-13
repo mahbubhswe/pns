@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import useSWR from "swr";
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Card,
@@ -48,7 +49,7 @@ import {
   type StatItem,
   type TitledItem,
 } from "@/lib/shared/settings";
-import type { SettingsResponse, SettingsUpdatedResponse } from "@/types/api";
+import type { PayPagesResponse, SettingsResponse, SettingsUpdatedResponse } from "@/types/api";
 
 type Toast = { open: boolean; msg: string; sev: "success" | "error" };
 
@@ -68,6 +69,9 @@ export default function SettingsEditor({ mode }: { mode: SettingsMode }) {
   const [tab, setTab] = useState(0);
   const [section, setSection] = useState("hero");
   const [saving, setSaving] = useState(false);
+  // Payment pages offered as the advertisement's link (empty for staff who cannot see them).
+  const { data: payPages } = useSWR<PayPagesResponse>(landing ? "/api/admin/pay-pages" : null, apiGet, { shouldRetryOnError: false });
+  const payLinks = (payPages?.pages ?? []).map(x => ({ title: x.title, link: `/pay/${x.slug}` }));
   const [toast, setToast] = useState<Toast>({ open: false, msg: "", sev: "success" });
 
   // A link can open a tab directly, e.g. /dashboard/settings?tab=payment.
@@ -190,7 +194,26 @@ export default function SettingsEditor({ mode }: { mode: SettingsMode }) {
                         </MenuItem>
                       ))}
                     </TextField>
-                    <TextField label="Link when clicked" value={form.home.heroAdLink} onChange={text("home", "heroAdLink")} fullWidth placeholder="/pay/milonmela-2027" />
+                    {/* Pick a payment page from the list, or type any other link (/news/12, https://…). */}
+                    <Autocomplete
+                      freeSolo
+                      fullWidth
+                      options={payLinks}
+                      getOptionLabel={o => (typeof o === "string" ? o : o.link)}
+                      renderOption={(props, o) => (
+                        <li {...props} key={o.link}>
+                          <Box>
+                            <Typography sx={{ fontWeight: 700 }}>{o.title}</Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {o.link}
+                            </Typography>
+                          </Box>
+                        </li>
+                      )}
+                      inputValue={form.home.heroAdLink}
+                      onInputChange={(_, value) => update("home", "heroAdLink")(value)}
+                      renderInput={params => <TextField {...params} label="Link when clicked" placeholder="Choose a payment page" helperText={payLinks.find(x => x.link === form.home.heroAdLink)?.title} />}
+                    />
                   </Stack>
                   <TextField label="Description" value={form.home.heroAdAlt} onChange={text("home", "heroAdAlt")} fullWidth placeholder="Milonmela 2027, 6 February at Purbachal Club" />
                 </Stack>

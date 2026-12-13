@@ -256,12 +256,12 @@ display (`features/post/sanitize.ts`).
   storage URL is never sent to the browser; files are streamed by
   `/api/documents/[id]/file`, which re-checks the audience on every request.
 
-## Online payment (SSLCommerz) and accounts
+## Online payment (Moneybag) and accounts
 
 - Manual bKash/bank payment is gone. `features/payment`: the registration saves
   the application as `paymentStatus = UNPAID`, then `startPayment` opens an
-  SSLCommerz checkout and the browser is sent there.
-- SSLCommerz posts back to `/api/payments/sslcommerz/{success,fail,cancel,ipn}`.
+  Moneybag checkout and the browser is sent there.
+- Moneybag sends the payer back to `/api/payments/moneybag/{success,fail,cancel}` (and notifies `/ipn`); the payment is then checked with Moneybag's verify API.
   Only the gateway's validation API (`validatePayment`, by `val_id`) can mark a
   payment `PAID`, and only if the transaction id and amount match. The
   application email/PDF goes out once, when the payment is first confirmed.
@@ -283,8 +283,8 @@ display (`features/post/sanitize.ts`).
   extra form questions, a deadline and a limit. It is public at `/pay/<slug>`.
 - A submission is saved as a `PagePayment` (`UNPAID`), priced on the server by
   `pricePayment` from the stored options (the browser never sends prices), then
-  sent to the same SSLCommerz gateway as membership fees.
-- Gateway callbacks (`/api/payments/sslcommerz/*`) tell the two apart by the
+  sent to the same Moneybag gateway as membership fees.
+- Gateway callbacks (`/api/payments/moneybag/*`) tell the two apart by the
   transaction id (`PG…` = payment page) and confirm with the gateway's
   validation API; payers land on `/pay/result`, which shows the stored status.
 - The home-page hero advertisement (`home.heroAdImage`, optional blink/flash)

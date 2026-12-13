@@ -1,7 +1,7 @@
 "use client";
 
-// Site settings → Payment: SSLCommerz credentials. Saved on its own (not with
-// "Save settings"); the password is write-only and never shown again.
+// Site settings → Payment: the Moneybag API key. Saved on its own (not with
+// "Save settings"); the key is write-only and never shown again.
 import React, { useEffect, useState } from "react";
 import useSWR from "swr";
 import { Alert, Button, Card, CardContent, CardHeader, Chip, CircularProgress, FormControlLabel, MenuItem, Stack, Switch, TextField } from "@mui/material";
@@ -11,11 +11,11 @@ import type { FundAccountsResponse, GatewaySettingsDto, GatewaySettingsResponse,
 
 export default function GatewaySettingsCard({ onSaved, onError }: { onSaved: (msg: string) => void; onError: (msg: string) => void }) {
   const { data, isLoading, mutate } = useSWR<GatewaySettingsResponse>("/api/admin/payment-gateway", apiGet);
-  const [form, setForm] = useState<Omit<GatewaySettingsDto, "hasPassword" | "passwordUnreadable"> & { storePassword: string }>({
+  const [form, setForm] = useState<Omit<GatewaySettingsDto, "hasKey" | "keyUnreadable"> & { apiKey: string }>({
     enabled: false,
     sandbox: true,
-    storeId: "",
-    storePassword: "",
+    apiKey: "",
+    liveUrl: "",
     incomeAccountId: null,
     incomeHeadId: null,
   });
@@ -28,7 +28,7 @@ export default function GatewaySettingsCard({ onSaved, onError }: { onSaved: (ms
   const g = data?.gateway;
 
   useEffect(() => {
-    if (g) setForm({ enabled: g.enabled, sandbox: g.sandbox, storeId: g.storeId, storePassword: "", incomeAccountId: g.incomeAccountId, incomeHeadId: g.incomeHeadId });
+    if (g) setForm({ enabled: g.enabled, sandbox: g.sandbox, apiKey: "", liveUrl: g.liveUrl, incomeAccountId: g.incomeAccountId, incomeHeadId: g.incomeHeadId });
   }, [g]);
 
   async function save() {
@@ -36,10 +36,10 @@ export default function GatewaySettingsCard({ onSaved, onError }: { onSaved: (ms
     try {
       const res = await apiPut<GatewaySettingsResponse>("/api/admin/payment-gateway", {
         ...form,
-        storePassword: form.storePassword || undefined,
+        apiKey: form.apiKey || undefined,
       });
       await mutate(res, { revalidate: false });
-      setForm(f => ({ ...f, storePassword: "" }));
+      setForm(f => ({ ...f, apiKey: "" }));
       onSaved(res.caughtUp ? `Saved. ${res.caughtUp} earlier online payment${res.caughtUp === 1 ? " was" : "s were"} added to the accounts.` : "Online payment settings saved");
     } catch (err) {
       onError(errorMessage(err, "Could not save online payment settings"));
@@ -51,14 +51,14 @@ export default function GatewaySettingsCard({ onSaved, onError }: { onSaved: (ms
   return (
     <Card variant="outlined" sx={{ borderRadius: 3 }}>
       <CardHeader
-        title="Online payment (SSLCommerz)"
-        subheader="Applicants pay the fee online after submitting the form. Get the Store ID and password from your SSLCommerz merchant panel."
+        title="Online payment (Moneybag)"
+        subheader="Get the merchant API key from your Moneybag account. Sandbox and live keys are different."
         action={
           g && (
             <Chip
               size="small"
-              color={g.enabled && g.hasPassword ? "success" : "default"}
-              label={g.enabled && g.hasPassword ? (g.sandbox ? "On · sandbox (test)" : "On · live") : "Off"}
+              color={g.enabled && g.hasKey ? "success" : "default"}
+              label={g.enabled && g.hasKey ? (g.sandbox ? "On · sandbox (test)" : "On · live") : "Off"}
               sx={{ mt: 1, mr: 1 }}
             />
           )
@@ -72,23 +72,21 @@ export default function GatewaySettingsCard({ onSaved, onError }: { onSaved: (ms
             {!g?.enabled && (
               <Alert severity="warning">While online payment is off, the registration form can&apos;t take new applications.</Alert>
             )}
-            {g?.passwordUnreadable && (
-              <Alert severity="error">The saved password can no longer be read (the server secret changed). Enter it again.</Alert>
+            {g?.keyUnreadable && (
+              <Alert severity="error">The saved API key can no longer be read (the server secret changed). Enter it again.</Alert>
             )}
-            <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-              <TextField label="Store ID" value={form.storeId} onChange={e => setForm(f => ({ ...f, storeId: e.target.value }))} fullWidth autoComplete="off" />
-              <TextField
-                label="Store password"
-                type="password"
-                value={form.storePassword}
-                onChange={e => setForm(f => ({ ...f, storePassword: e.target.value }))}
-                fullWidth
-                autoComplete="new-password"
-                placeholder={g?.hasPassword ? "•••••••• (saved)" : ""}
-                InputLabelProps={{ shrink: Boolean(g?.hasPassword || form.storePassword) }}
-                helperText={g?.hasPassword ? "Leave empty to keep the saved password." : "Stored encrypted; it is never shown again."}
-              />
-            </Stack>
+            <TextField
+              label="Moneybag API key"
+              type="password"
+              value={form.apiKey}
+              onChange={e => setForm(f => ({ ...f, apiKey: e.target.value }))}
+              fullWidth
+              autoComplete="new-password"
+              placeholder={g?.hasKey ? "•••••••• (saved)" : ""}
+              InputLabelProps={{ shrink: Boolean(g?.hasKey || form.apiKey) }}
+              helperText={g?.hasKey ? "Leave empty to keep the saved key." : "Stored encrypted; it is never shown again."}
+            />
+            {!form.sandbox && <TextField label="Live API address" value={form.liveUrl} onChange={e => setForm(f => ({ ...f, liveUrl: e.target.value.trim() }))} fullWidth placeholder="https://api.moneybag.com.bd" helperText="Change only if Moneybag gave you a different address with your live key." />}
             <Stack direction={{ xs: "column", sm: "row" }} spacing={3}>
               <FormControlLabel
                 control={<Switch checked={form.sandbox} onChange={e => setForm(f => ({ ...f, sandbox: e.target.checked }))} />}

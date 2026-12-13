@@ -9,7 +9,7 @@ import { logger } from "@/lib/server/logger";
 import { sendMail } from "@/lib/server/mail/mailer";
 import { getActiveGateway, getGatewayConfig, isTestTran, tranMark } from "@/features/payment/gateway";
 import { recordOnlineIncome } from "@/features/accounting/service";
-import { createCheckout, type ValidatedPayment } from "@/features/payment/sslcommerz";
+import { createCheckout, type ValidatedPayment } from "@/features/payment/moneybag";
 import { formatPaymentRef, type PayField, type PayOption, type PayPageClosedReason } from "@/lib/shared/paypage";
 import type { PayerDto, MemberPaymentDto, MemberPaymentsResponse, PagePaymentDto, PayPageDto, PayPageStats, PublicPayPageDto } from "@/types/api";
 import type { SavePayPageInput, SubmitPayPageInput } from "./schema";
@@ -314,13 +314,14 @@ export async function submitPayPage(
   const tranId = newTranId(created.id, tranMark(gw));
   await prisma.pagePayment.update({ where: { id: created.id }, data: { ref, tranId } });
 
-  const cb = `${origin}/api/payments/sslcommerz`;
+  const cb = `${origin}/api/payments/moneybag`;
+  const o = `?o=${encodeURIComponent(tranId)}`;
   const paymentUrl = await createCheckout(gw, {
     tranId,
     amount,
     productName: `${siteName}: ${page.title}`.slice(0, 250),
     customer: { name: payer.name, email: payer.email ?? "no-reply@example.com", phone: payer.phone, address: "Purbachal" },
-    urls: { success: `${cb}/success`, fail: `${cb}/fail`, cancel: `${cb}/cancel`, ipn: `${cb}/ipn` },
+    urls: { success: `${cb}/success${o}`, fail: `${cb}/fail${o}`, cancel: `${cb}/cancel${o}`, ipn: `${cb}/ipn${o}` },
     ref,
   });
   return { paymentUrl, ref };

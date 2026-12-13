@@ -310,7 +310,7 @@ export default function PnsMembershipForm({
   settings = DEFAULT_SITE_SETTINGS,
   paymentReady = true,
 }: {
-  /** False while online payment (SSLCommerz) is switched off: applications can't be submitted. */
+  /** False while online payment is switched off: applications can't be submitted. */
   paymentReady?: boolean;
   /** Admin-editable site settings (fees, payment details), loaded server-side. */
   settings?: SiteSettings;
@@ -1085,7 +1085,7 @@ export default function PnsMembershipForm({
                 <Stack spacing={2}>
                   {paymentInfo}
                   <Alert severity="info" sx={{ borderRadius: 2 }}>
-                    After you review and submit, you&apos;ll go to the secure SSLCommerz page to pay BDT {FEE.toLocaleString("en-IN")}. Your application is saved first, so if the payment fails you can pay later from Track your application.
+                    After you review and submit, you&apos;ll go to the secure Moneybag page to pay BDT {FEE.toLocaleString("en-IN")}. Your application is saved first, so if the payment fails you can pay later from Track your application.
                   </Alert>
 
                   <Divider />

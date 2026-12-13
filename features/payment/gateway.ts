@@ -1,5 +1,5 @@
-// Payment gateway credentials, entered by an admin and stored in the database.
-// Kept out of the public site settings; the password is encrypted at rest and
+// Payment gateway (Moneybag) credentials, entered by an admin and stored in the database.
+// Kept out of the public site settings; the API key is encrypted at rest and
 // never sent back to the browser.
 import { prisma } from "@/lib/prisma";
 import { decryptSecret, encryptSecret } from "@/lib/server/crypto";
@@ -9,8 +9,12 @@ import type { UpdateGatewayInput } from "./schema";
 
 const KEY = "payment_gateway";
 
-type Stored = { enabled: boolean; sandbox: boolean; storeId: string; storePasswordBox: string | null; incomeAccountId: number | null; incomeHeadId: number | null };
-export type GatewayConfig = { enabled: boolean; sandbox: boolean; storeId: string; storePassword: string | null; baseUrl: string; incomeAccountId: number | null; incomeHeadId: number | null };
+/** Moneybag API addresses. The live one can be changed in the dashboard if Moneybag gives another. */
+export const MONEYBAG_SANDBOX_URL = "https://sandbox.api.moneybag.com.bd";
+export const MONEYBAG_LIVE_URL = "https://api.moneybag.com.bd";
+
+type Stored = { enabled: boolean; sandbox: boolean; apiKeyBox: string | null; liveUrl: string; incomeAccountId: number | null; incomeHeadId: number | null };
+export type GatewayConfig = { enabled: boolean; sandbox: boolean; apiKey: string | null; baseUrl: string; incomeAccountId: number | null; incomeHeadId: number | null };
 
 /**
  * Transaction ids are "<prefix><id><mark>…". Payments started in sandbox (test)
@@ -26,8 +30,9 @@ async function readStored(): Promise<Stored> {
   return {
     enabled: v.enabled === true,
     sandbox: v.sandbox !== false,
-    storeId: typeof v.storeId === "string" ? v.storeId : "",
-    storePasswordBox: typeof v.storePasswordBox === "string" ? v.storePasswordBox : null,
+    // Credentials saved for the previous gateway (SSLCommerz) are ignored: a Moneybag key must be entered.
+    apiKeyBox: typeof v.apiKeyBox === "string" ? v.apiKeyBox : null,
+    liveUrl: typeof v.liveUrl === "string" && v.liveUrl ? v.liveUrl : MONEYBAG_LIVE_URL,
     incomeAccountId: typeof v.incomeAccountId === "number" ? v.incomeAccountId : null,
     incomeHeadId: typeof v.incomeHeadId === "number" ? v.incomeHeadId : null,
   };
@@ -38,9 +43,8 @@ export async function getGatewayConfig(): Promise<GatewayConfig> {
   return {
     enabled: s.enabled,
     sandbox: s.sandbox,
-    storeId: s.storeId,
-    storePassword: s.storePasswordBox ? decryptSecret(s.storePasswordBox) : null,
-    baseUrl: s.sandbox ? "https://sandbox.sslcommerz.com" : "https://securepay.sslcommerz.com",
+    apiKey: s.apiKeyBox ? decryptSecret(s.apiKeyBox) : null,
+    baseUrl: s.sandbox ? MONEYBAG_SANDBOX_URL : s.liveUrl,
     incomeAccountId: s.incomeAccountId,
     incomeHeadId: s.incomeHeadId,
   };
@@ -49,18 +53,19 @@ export async function getGatewayConfig(): Promise<GatewayConfig> {
 /** Ready to take payments: switched on and fully configured. */
 export async function getActiveGateway(): Promise<GatewayConfig | null> {
   const c = await getGatewayConfig();
-  return c.enabled && c.storeId && c.storePassword ? c : null;
+  return c.enabled && c.apiKey ? c : null;
 }
 
 export async function getGatewaySettings(): Promise<GatewaySettingsDto> {
   const s = await readStored();
-  const readable = s.storePasswordBox ? decryptSecret(s.storePasswordBox) !== null : false;
+  const readable = s.apiKeyBox ? decryptSecret(s.apiKeyBox) !== null : false;
   return {
-    enabled: s.enabled,
+    // Shown as off until a key is there, whatever was saved for the previous gateway.
+    enabled: s.enabled && readable,
     sandbox: s.sandbox,
-    storeId: s.storeId,
-    hasPassword: readable,
-    passwordUnreadable: Boolean(s.storePasswordBox) && !readable,
+    hasKey: readable,
+    keyUnreadable: Boolean(s.apiKeyBox) && !readable,
+    liveUrl: s.liveUrl,
     incomeAccountId: s.incomeAccountId,
     incomeHeadId: s.incomeHeadId,
   };
@@ -68,9 +73,9 @@ export async function getGatewaySettings(): Promise<GatewaySettingsDto> {
 
 export async function updateGatewaySettings(input: UpdateGatewayInput, updatedById: number): Promise<GatewaySettingsDto> {
   const current = await readStored();
-  const storePasswordBox = input.storePassword ? encryptSecret(input.storePassword) : current.storePasswordBox;
-  if (input.enabled && (!input.storeId || !storePasswordBox)) {
-    throw ApiError.badRequest("Enter the Store ID and Store password before switching online payment on.");
+  const apiKeyBox = input.apiKey ? encryptSecret(input.apiKey) : current.apiKeyBox;
+  if (input.enabled && !apiKeyBox) {
+    throw ApiError.badRequest("Enter the Moneybag API key before switching online payment on.");
   }
   // Test payments are not recorded, so sandbox can be switched on without an account.
   if (input.enabled && !input.sandbox && !input.incomeAccountId) {
@@ -86,8 +91,8 @@ export async function updateGatewaySettings(input: UpdateGatewayInput, updatedBy
   const value: Stored = {
     enabled: input.enabled,
     sandbox: input.sandbox,
-    storeId: input.storeId,
-    storePasswordBox,
+    apiKeyBox,
+    liveUrl: input.liveUrl || MONEYBAG_LIVE_URL,
     incomeAccountId: input.incomeAccountId,
     incomeHeadId: input.incomeHeadId,
   };
