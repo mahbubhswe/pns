@@ -545,6 +545,13 @@ export default function PayPageEditor() {
               <Button size="small" startIcon={<DownloadRounded />} disabled={!page || payments.length === 0} onClick={() => page && downloadCsv(page, payments)} sx={{ flexShrink: 0 }}>
                 Excel
               </Button>
+              {page?.cardTemplateId != null && (
+                <Tooltip title="Open this on the tablet at the entrance: it scans cards and lets people in by itself">
+                  <Button size="small" variant="outlined" component="a" href={`/gate/${id}`} target="_blank" rel="noreferrer" startIcon={<HowToRegRounded />} sx={{ flexShrink: 0 }}>
+                    Gate screen
+                  </Button>
+                </Tooltip>
+              )}
             </Stack>
           </Stack>
           {payments.length === 0 ? (

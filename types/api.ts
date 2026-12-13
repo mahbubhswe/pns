@@ -623,6 +623,31 @@ export type CheckinDto = {
   checkedInAt: string | null;
   checkedInBy: string | null;
 };
+/** How many of an event's paid people have come in. */
+export type GateStats = { title: string; arrivedPeople: number; totalPeople: number; arrivedCards: number; totalCards: number };
+/**
+ * What the unattended gate screen shows after a scan.
+ * ok = let in now; used = this card already came in; unpaid = not paid for;
+ * other = a card for a different event; unknown = not one of our cards.
+ */
+export type GateScanResult = "ok" | "used" | "unpaid" | "other" | "unknown";
+export type GateScanResponse = OkResponse & {
+  result: GateScanResult;
+  name: string | null;
+  pnsId: string | null;
+  photo: string | null;
+  items: string | null;
+  quantity: number | null;
+  /** When the card first came in (for "used"). */
+  checkedInAt: string | null;
+  /** The event the card belongs to (for "other"). */
+  cardEvent: string | null;
+  stats: GateStats;
+};
+export type GateStatsResponse = { stats: GateStats };
+/** An event the gate screen can be opened for. */
+export type GatePageDto = { id: number; title: string; eventDate: string | null; venue: string; totalPeople: number; arrivedPeople: number };
+
 export type ReissueCardResponse = OkResponse & { cardToken: string };
 export type CheckinResponse = OkResponse & { checkin: CheckinDto; /** It had been checked in before this request. */ already: boolean };
 export type PayPagesResponse = { pages: PayPageDto[] };

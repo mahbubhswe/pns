@@ -69,6 +69,9 @@ export const savePayPageSchema = z.object({
 });
 export type SavePayPageInput = z.infer<typeof savePayPageSchema>;
 
+/** The gate screen: whatever its scanner read (a card link, or only the token). */
+export const gateScanSchema = z.object({ code: z.string().trim().min(1).max(600) });
+
 /** Public: a visitor's submission. Prices are never accepted from the client. */
 export const submitPayPageSchema = z.object({
   name: z.string().trim().min(1, "Your name is required").max(120),

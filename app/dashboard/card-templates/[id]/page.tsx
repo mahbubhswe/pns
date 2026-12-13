@@ -161,7 +161,7 @@ export default function CardTemplateEditor() {
               </Box>
             )}
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-              Drag a detail to move it. Arrow keys move it a little; hold Shift for bigger steps. The names shown are examples.
+              Drag a detail to move it. Arrow keys move it a little; hold Shift for bigger steps. The words shown are placeholders; each card gets the payer&apos;s own details.
             </Typography>
           </Card>
         </Box>

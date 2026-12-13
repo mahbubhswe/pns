@@ -71,18 +71,18 @@ export function defaultCardField(key: CardFieldKey, dark = false): CardField {
 /** A sensible starting layout for a new template. */
 export const DEFAULT_CARD_FIELDS: CardField[] = (["title", "name", "memberId", "items", "eventDate", "venue", "ref", "qr"] as const).map(k => defaultCardField(k));
 
-/** Shown in the template editor's preview. */
+/** Shown in the template editor's preview: plain labels, not a made-up person. */
 export const SAMPLE_CARD_DATA: CardData = {
-  name: "Md. Abdur Rahman",
-  memberId: "PNS-00125",
-  items: "Adult × 2, Child × 1",
-  quantity: "3 people",
-  ref: "PAY-2027-00042",
-  title: "Annual Picnic 2027",
-  eventDate: "Friday, 12 February 2027",
-  venue: "Purbachal Club Ground",
-  amount: "BDT 3,800",
-  phone: "01711 000000",
+  name: "Member's Name",
+  memberId: "PNS ID",
+  items: "What was paid for",
+  quantity: "Number of people",
+  ref: "Card number",
+  title: "Event Name",
+  eventDate: "Event date",
+  venue: "Venue",
+  amount: "Amount paid",
+  phone: "Phone number",
 };
 
 /** Keep only well-formed fields (one per key), clamped to the card. */

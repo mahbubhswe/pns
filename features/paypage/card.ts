@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import type { PagePayment, PaymentPage } from "@/lib/generated/prisma";
 import { ApiError } from "@/lib/server/http/errors";
 import { sanitizeCardFields, type CardData } from "@/lib/shared/card";
-import type { CardViewDto, CheckinDto } from "@/types/api";
+import type { CardViewDto, CheckinDto, GatePageDto, GateScanResponse, GateStats } from "@/types/api";
 
 type Item = { label: string; qty: number };
 
@@ -124,4 +124,58 @@ export async function reissueCard(token: string): Promise<string> {
   const cardToken = randomBytes(16).toString("hex");
   await prisma.pagePayment.update({ where: { id: payment.id }, data: { cardToken } });
   return cardToken;
+}
+
+// ---------------------------------------------------------------------------
+// Unattended gate: a tablet at the entrance scans cards and lets people in
+
+export async function gateStats(pageId: number): Promise<GateStats> {
+  const page = await prisma.paymentPage.findUnique({ where: { id: pageId }, select: { title: true } });
+  if (!page) throw ApiError.notFound("This event does not exist.");
+  const [all, arrived] = await Promise.all([
+    prisma.pagePayment.aggregate({ where: { pageId, status: "PAID" }, _count: { _all: true }, _sum: { quantity: true } }),
+    prisma.pagePayment.aggregate({ where: { pageId, status: "PAID", checkedInAt: { not: null } }, _count: { _all: true }, _sum: { quantity: true } }),
+  ]);
+  return {
+    title: page.title,
+    totalCards: all._count._all,
+    totalPeople: all._sum.quantity ?? 0,
+    arrivedCards: arrived._count._all,
+    arrivedPeople: arrived._sum.quantity ?? 0,
+  };
+}
+
+/**
+ * One scan at the gate of an event. `code` is whatever the scanner read: the
+ * card's link or just its token. A valid, paid, unused card of this event is
+ * checked in there and then (the whole card: everyone on it comes in together).
+ */
+export async function gateScan(pageId: number, code: string, staffId: number): Promise<Omit<GateScanResponse, "ok">> {
+  const empty = { name: null, pnsId: null, photo: null, items: null, quantity: null, checkedInAt: null, cardEvent: null };
+  const token = code.match(/[a-f0-9]{32}/gi)?.pop()?.toLowerCase();
+  const payment = token ? await prisma.pagePayment.findUnique({ where: { cardToken: token }, include: { page: { select: { title: true } } } }) : null;
+  if (!payment) return { result: "unknown", ...empty, stats: await gateStats(pageId) };
+  if (payment.pageId !== pageId) return { result: "other", ...empty, cardEvent: payment.page.title, stats: await gateStats(pageId) };
+
+  const member = await memberOf(payment.memberId);
+  const who = { name: payment.name, pnsId: member?.pnsId ?? null, photo: member?.ownerPhoto ?? null, items: itemsText(payment), quantity: payment.quantity, cardEvent: null };
+  if (payment.status !== "PAID") return { result: "unpaid", ...who, checkedInAt: null, stats: await gateStats(pageId) };
+
+  const now = new Date();
+  // Only the first scan wins, even if two gates read the same card at the same moment.
+  const res = await prisma.pagePayment.updateMany({ where: { id: payment.id, checkedInAt: null }, data: { checkedInAt: now, checkedInById: staffId } });
+  if (res.count === 1) return { result: "ok", ...who, checkedInAt: now.toISOString(), stats: await gateStats(pageId) };
+  const first = await prisma.pagePayment.findUnique({ where: { id: payment.id }, select: { checkedInAt: true } });
+  return { result: "used", ...who, checkedInAt: first?.checkedInAt?.toISOString() ?? null, stats: await gateStats(pageId) };
+}
+
+/** Events a gate screen can be opened for: pages that hand out a card, newest event first. */
+export async function listGatePages(): Promise<GatePageDto[]> {
+  const pages = await prisma.paymentPage.findMany({ where: { cardTemplateId: { not: null } }, orderBy: [{ eventDate: "desc" }, { createdAt: "desc" }], take: 100 });
+  return Promise.all(
+    pages.map(async p => {
+      const s = await gateStats(p.id);
+      return { id: p.id, title: p.title, eventDate: p.eventDate ? p.eventDate.toISOString() : null, venue: p.venue, totalPeople: s.totalPeople, arrivedPeople: s.arrivedPeople };
+    })
+  );
 }
