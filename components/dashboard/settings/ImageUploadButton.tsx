@@ -10,18 +10,21 @@ type Props = {
   /** Called with the public URL of the uploaded image. */
   onUploaded: (url: string) => void;
   onError?: (message: string) => void;
+  /** Changes the picked file before it is uploaded (e.g. cutting off a white background). */
+  prepare?: (file: File) => Promise<File>;
 };
 
 /** Uploads an image through the dashboard upload endpoint and returns its URL. */
-export default function ImageUploadButton({ onUploaded, onError }: Props) {
+export default function ImageUploadButton({ onUploaded, onError, prepare }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function onPick(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const picked = e.target.files?.[0];
+    if (!picked) return;
     setBusy(true);
     try {
+      const file = prepare ? await prepare(picked) : picked;
       const fd = new FormData();
       fd.append("file", file, file.name);
       const res = await apiPostForm<UploadResponse>("/api/admin/upload", fd);

@@ -72,18 +72,8 @@ export type SavePayPageInput = z.infer<typeof savePayPageSchema>;
 /** The gate screen: whatever its scanner read (a card link, or only the token). */
 export const gateScanSchema = z.object({ code: z.string().trim().min(1).max(600) });
 
-/** Public: a visitor's submission. Prices are never accepted from the client. */
+/** A member's submission. Prices and the payer's details are never accepted from the client. */
 export const submitPayPageSchema = z.object({
-  name: z.string().trim().min(1, "Your name is required").max(120),
-  phone: z
-    .string()
-    .trim()
-    .max(30)
-    .refine(v => v.replace(/\D/g, "").length >= 10, "Enter a valid phone number"),
-  email: z
-    .union([z.literal(""), z.string().trim().toLowerCase().email("Enter a valid email")])
-    .nullish()
-    .transform(v => (v ? v : null)),
   items: z
     .array(z.object({ optionId: id, qty: z.coerce.number().int().min(1).max(PAY_PAGE_LIMITS.maxQty) }))
     .min(1, "Choose what you are paying for")

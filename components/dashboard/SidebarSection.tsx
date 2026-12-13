@@ -34,9 +34,6 @@ type Props = {
   hover: boolean;
   /** Accordion state, owned by the sidebar. */
   expanded: boolean;
-  /** Pointer entered / left the section's header row (hover intent is handled by the sidebar). */
-  onHeaderEnter: () => void;
-  onHeaderLeave: () => void;
   /** Click / tap on the header: open or close. */
   onToggle: () => void;
   /** Collapsed (icon-only) sidebar. */
@@ -46,7 +43,7 @@ type Props = {
 
 const ICON_BOX = 36;
 
-export default function SidebarSection({ title, icon, items, hover, mini, expanded, onHeaderEnter, onHeaderLeave, onToggle, onNavigate }: Props) {
+export default function SidebarSection({ title, icon, items, hover, mini, expanded, onToggle, onNavigate }: Props) {
   const flyout = mini;
   const theme = useTheme();
   const active = items.some(i => i.selected);
@@ -79,8 +76,6 @@ export default function SidebarSection({ title, icon, items, hover, mini, expand
     <ListItemButton
       ref={setAnchorEl}
       onClick={() => (flyout ? setOpen(o => !o) : onToggle())}
-      onMouseEnter={flyout ? undefined : onHeaderEnter}
-      onMouseLeave={flyout ? undefined : onHeaderLeave}
       aria-haspopup={flyout ? "menu" : undefined}
       aria-expanded={flyout ? open : expanded}
       sx={{

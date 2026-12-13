@@ -12,6 +12,14 @@ const KEY = "payment_gateway";
 type Stored = { enabled: boolean; sandbox: boolean; storeId: string; storePasswordBox: string | null; incomeAccountId: number | null; incomeHeadId: number | null };
 export type GatewayConfig = { enabled: boolean; sandbox: boolean; storeId: string; storePassword: string | null; baseUrl: string; incomeAccountId: number | null; incomeHeadId: number | null };
 
+/**
+ * Transaction ids are "<prefix><id><mark>…". Payments started in sandbox (test)
+ * mode carry X instead of T, so they are never written into the accounts, not
+ * even after the gateway is switched to live.
+ */
+export const tranMark = (gw: { sandbox: boolean }) => (gw.sandbox ? "X" : "T");
+export const isTestTran = (tranId: string | null | undefined) => /^[A-Z]+\d+X/.test(tranId ?? "");
+
 async function readStored(): Promise<Stored> {
   const row = await prisma.siteSetting.findUnique({ where: { key: KEY } });
   const v = (row?.value ?? {}) as Partial<Stored>;
@@ -64,7 +72,8 @@ export async function updateGatewaySettings(input: UpdateGatewayInput, updatedBy
   if (input.enabled && (!input.storeId || !storePasswordBox)) {
     throw ApiError.badRequest("Enter the Store ID and Store password before switching online payment on.");
   }
-  if (input.enabled && !input.incomeAccountId) {
+  // Test payments are not recorded, so sandbox can be switched on without an account.
+  if (input.enabled && !input.sandbox && !input.incomeAccountId) {
     throw ApiError.badRequest("Choose the bank or cash account online payments are recorded into. Every online payment goes into the accounts automatically.");
   }
   if (input.incomeAccountId && !(await prisma.fundAccount.findUnique({ where: { id: input.incomeAccountId }, select: { id: true } }))) {

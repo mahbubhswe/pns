@@ -12,6 +12,7 @@ import {
   Card,
   Chip,
   CircularProgress,
+  Collapse,
   Divider,
   FormControlLabel,
   IconButton,
@@ -42,10 +43,10 @@ import SearchRounded from "@mui/icons-material/SearchRounded";
 import BadgeRounded from "@mui/icons-material/BadgeRounded";
 import HowToRegRounded from "@mui/icons-material/HowToRegRounded";
 import AutorenewRounded from "@mui/icons-material/AutorenewRounded";
-import Link from "next/link";
+import ExpandMoreRounded from "@mui/icons-material/ExpandMoreRounded";
 import Swal from "sweetalert2";
 import PageGate from "@/components/dashboard/PageGate";
-import { Grid, PageHeader, SectionCard, StatCard } from "@/components/dashboard/ui";
+import { Grid, PageHeader, StatCard } from "@/components/dashboard/ui";
 import ImageUploadButton from "@/components/dashboard/settings/ImageUploadButton";
 import PayPageReport from "@/components/paypage/PayPageReport";
 import { apiDelete, apiGet, apiPost, apiPut, errorMessage } from "@/lib/api";
@@ -151,6 +152,12 @@ function toBody(f: Form) {
   };
 }
 
+const Label = ({ children }: { children: React.ReactNode }) => (
+  <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1.25 }}>
+    {children}
+  </Typography>
+);
+
 const csvCell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
 
 function downloadCsv(page: PayPageDto, payments: PagePaymentDto[]) {
@@ -188,6 +195,8 @@ export default function PayPageEditor() {
   const [form, setForm] = useState<Form>(EMPTY);
   const [slugTouched, setSlugTouched] = useState(!isNew);
   const [tab, setTab] = useState(0);
+  // A new page only needs a title and a price; the rest waits behind "More options".
+  const [more, setMore] = useState(!isNew);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ open: boolean; msg: string; sev: "success" | "error" }>({ open: false, msg: "", sev: "success" });
   const page = data?.page;
@@ -287,7 +296,6 @@ export default function PayPageEditor() {
       <PageHeader
         crumbs={[{ label: "Payment pages", href: "/dashboard/pay-pages" }, { label: title }]}
         title={title}
-        subtitle={isNew ? "Set what people pay for and what you need to know from them. You can change everything later." : undefined}
         actions={
           <Stack direction="row" spacing={1}>
             {!isNew && (
@@ -341,140 +349,51 @@ export default function PayPageEditor() {
           <CircularProgress />
         </Box>
       ) : tab === 0 || isNew ? (
-        <Stack spacing={2.5}>
-          <SectionCard title="The page" subtitle="What visitors see at the top">
-            <Stack spacing={2}>
-              <TextField
-                label="Title"
-                value={form.title}
-                onChange={e => setForm(f => ({ ...f, title: e.target.value, slug: slugTouched ? f.slug : slugify(e.target.value) }))}
-                required
-                fullWidth
-                placeholder="Milonmela 2027"
-              />
-              <TextField
-                label="Link name"
-                value={form.slug}
-                onChange={e => {
-                  setSlugTouched(true);
-                  set("slug", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"));
-                }}
-                required
-                fullWidth
-                helperText={`The page's address: ${link || "/pay/…"} — small letters, numbers and dashes.`}
-              />
-              <TextField
-                label="Cover photo (optional)"
-                value={form.coverImage}
-                onChange={e => set("coverImage", e.target.value)}
-                fullWidth
-                InputProps={{ endAdornment: <ImageUploadButton onUploaded={url => set("coverImage", url)} onError={fail} /> }}
-              />
-              <TextField label="Details" value={form.description} onChange={e => set("description", e.target.value)} fullWidth multiline minRows={4} placeholder="Date, place, programme, who to contact…" />
-            </Stack>
-          </SectionCard>
+        <Card sx={{ maxWidth: 760, p: { xs: 2, sm: 3 } }}>
+          <Stack spacing={3}>
+            <TextField
+              label="Title"
+              value={form.title}
+              onChange={e => setForm(f => ({ ...f, title: e.target.value, slug: slugTouched ? f.slug : slugify(e.target.value) }))}
+              required
+              fullWidth
+              autoFocus={isNew}
+              placeholder="Milonmela 2027"
+            />
 
-          <SectionCard
-            title="What people pay for"
-            subtitle="One or more options with a price in BDT, e.g. Adult 1500, Child 800"
-            action={
-              <Button size="small" startIcon={<AddRounded />} disabled={form.options.length >= PAY_PAGE_LIMITS.options} onClick={() => set("options", [...form.options, { id: newId(), label: "", amount: "" }])}>
-                Add option
-              </Button>
-            }
-          >
-            <Stack spacing={1.5}>
-              {form.options.map((o, i) => (
-                <Stack key={o.id} direction="row" spacing={1.5} alignItems="flex-start">
-                  <TextField label="Name" value={o.label} onChange={e => set("options", form.options.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} fullWidth size="small" />
-                  <TextField
-                    label="Price (BDT)"
-                    type="number"
-                    value={o.amount}
-                    onChange={e => set("options", form.options.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))}
-                    size="small"
-                    sx={{ width: 170, flexShrink: 0 }}
-                  />
-                  <IconButton aria-label="Remove option" disabled={form.options.length <= 1} onClick={() => set("options", form.options.filter((_, j) => j !== i))}>
-                    <DeleteOutlineRounded />
-                  </IconButton>
-                </Stack>
-              ))}
-              <FormControlLabel
-                control={<Switch checked={form.allowQuantity} onChange={e => set("allowQuantity", e.target.checked)} />}
-                label="Let people choose how many (e.g. 2 adults + 1 child). Off: they pick exactly one option."
-              />
-            </Stack>
-          </SectionCard>
-
-          <SectionCard
-            title="Questions on the form"
-            subtitle="Name, phone and email are always asked. Add anything else you need."
-            action={
-              <Button size="small" startIcon={<AddRounded />} disabled={form.fields.length >= PAY_PAGE_LIMITS.fields} onClick={() => set("fields", [...form.fields, { id: newId(), label: "", type: "text", required: false, choices: "" }])}>
-                Add question
-              </Button>
-            }
-          >
-            {form.fields.length === 0 ? (
-              <Typography color="text.secondary">No extra questions. For example: &quot;PNS ID&quot;, &quot;Plot number&quot;, &quot;T-shirt size&quot;.</Typography>
-            ) : (
-              <Stack spacing={2} divider={<Divider flexItem />}>
-                {form.fields.map((f, i) => {
-                  const patch = (p: Partial<FieldRow>) => set("fields", form.fields.map((x, j) => (j === i ? { ...x, ...p } : x)));
-                  return (
-                    <Stack key={f.id} spacing={1.5}>
-                      <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
-                        <TextField label="Question" value={f.label} onChange={e => patch({ label: e.target.value })} fullWidth size="small" />
-                        <TextField select label="Answer type" value={f.type} onChange={e => patch({ type: e.target.value as PayFieldType })} size="small" sx={{ minWidth: 210 }}>
-                          {PAY_FIELD_TYPES.map(t => (
-                            <MenuItem key={t} value={t}>
-                              {PAY_FIELD_TYPE_LABELS[t]}
-                            </MenuItem>
-                          ))}
-                        </TextField>
-                        <FormControlLabel control={<Switch checked={f.required} onChange={e => patch({ required: e.target.checked })} />} label="Required" sx={{ flexShrink: 0 }} />
-                        <IconButton aria-label="Remove question" onClick={() => set("fields", form.fields.filter((_, j) => j !== i))}>
-                          <DeleteOutlineRounded />
-                        </IconButton>
-                      </Stack>
-                      {f.type === "select" && (
-                        <TextField label="Choices (separate with commas)" value={f.choices} onChange={e => patch({ choices: e.target.value })} fullWidth size="small" placeholder="S, M, L, XL" />
-                      )}
-                    </Stack>
-                  );
-                })}
+            <Box>
+              <Label>Price</Label>
+              <Stack spacing={1.5}>
+                {form.options.map((o, i) => (
+                  <Stack key={o.id} direction="row" spacing={1.5} alignItems="center">
+                    <TextField label="Name" value={o.label} onChange={e => set("options", form.options.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} fullWidth size="small" />
+                    <TextField
+                      label="BDT"
+                      type="number"
+                      value={o.amount}
+                      onChange={e => set("options", form.options.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))}
+                      size="small"
+                      sx={{ width: 140, flexShrink: 0 }}
+                    />
+                    {form.options.length > 1 && (
+                      <IconButton size="small" aria-label="Remove price" onClick={() => set("options", form.options.filter((_, j) => j !== i))}>
+                        <DeleteOutlineRounded fontSize="small" />
+                      </IconButton>
+                    )}
+                  </Stack>
+                ))}
+                <Box>
+                  <Button size="small" startIcon={<AddRounded />} disabled={form.options.length >= PAY_PAGE_LIMITS.options} onClick={() => set("options", [...form.options, { id: newId(), label: "", amount: "" }])}>
+                    Add another price
+                  </Button>
+                </Box>
               </Stack>
-            )}
-          </SectionCard>
+            </Box>
 
-          <SectionCard title="Event and card" subtitle="For reports, and for the card people download after paying. Leave empty for dues or donations.">
-            <Stack spacing={2}>
-              <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-                <Autocomplete
-                  freeSolo
-                  fullWidth
-                  options={categories}
-                  value={form.category}
-                  onInputChange={(_, v) => set("category", v)}
-                  renderInput={params => <TextField {...params} label="Category" placeholder="Picnic" helperText="Pick one you used before, or type a new one. Reports group pages by it, and the accounts record this page's payments under it." />}
-                />
-                <TextField
-                  select
-                  label="Card people get"
-                  value={form.cardTemplateId}
-                  onChange={e => set("cardTemplateId", e.target.value === "" ? "" : Number(e.target.value))}
-                  fullWidth
-                  helperText={
-                    <>
-                      Design cards in{" "}
-                      <Link href="/dashboard/card-templates" target="_blank">
-                        Card templates
-                      </Link>
-                      .
-                    </>
-                  }
-                >
+            <Box>
+              <Label>Card</Label>
+              <Stack spacing={2}>
+                <TextField select value={form.cardTemplateId} onChange={e => set("cardTemplateId", e.target.value === "" ? "" : Number(e.target.value))} fullWidth size="small" SelectProps={{ displayEmpty: true }} inputProps={{ "aria-label": "Card people get" }}>
                   <MenuItem value="">No card</MenuItem>
                   {(cards?.templates ?? []).map(t => (
                     <MenuItem key={t.id} value={t.id}>
@@ -482,45 +401,112 @@ export default function PayPageEditor() {
                     </MenuItem>
                   ))}
                 </TextField>
+                {form.cardTemplateId !== "" && (
+                  <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+                    <TextField label="Event date & time" type="datetime-local" value={form.eventDate} onChange={e => set("eventDate", e.target.value)} fullWidth size="small" InputLabelProps={{ shrink: true }} />
+                    <TextField label="Venue" value={form.venue} onChange={e => set("venue", e.target.value)} fullWidth size="small" />
+                  </Stack>
+                )}
               </Stack>
-              <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-                <TextField label="Event date & time" type="datetime-local" value={form.eventDate} onChange={e => set("eventDate", e.target.value)} fullWidth InputLabelProps={{ shrink: true }} helperText="Printed on the card." />
-                <TextField label="Venue" value={form.venue} onChange={e => set("venue", e.target.value)} fullWidth placeholder="Purbachal Club Ground" helperText="Printed on the card." />
-              </Stack>
-            </Stack>
-          </SectionCard>
+            </Box>
 
-          <SectionCard title="Who and when">
-            <Stack spacing={2}>
-              <FormControlLabel control={<Switch checked={form.isOpen} onChange={e => set("isOpen", e.target.checked)} />} label="Taking payments (switch off to close the page)" />
-              <FormControlLabel control={<Switch checked={form.membersOnly} onChange={e => set("membersOnly", e.target.checked)} />} label="Members only (visitors must log in to pay)" />
-              <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-                <TextField
-                  label="Last date & time (optional)"
-                  type="datetime-local"
-                  value={form.closesAt}
-                  onChange={e => set("closesAt", e.target.value)}
-                  fullWidth
-                  InputLabelProps={{ shrink: true }}
-                  helperText="After this the page closes by itself."
-                />
-                <TextField label="Limit (optional)" type="number" value={form.maxQuantity} onChange={e => set("maxQuantity", e.target.value)} fullWidth helperText="Most people/items that can be paid for in total. Empty = no limit." />
-              </Stack>
-              <TextField label="Thank-you message" value={form.thankYou} onChange={e => set("thankYou", e.target.value)} fullWidth multiline minRows={2} helperText="Shown after a successful payment and in the receipt email." />
-            </Stack>
-          </SectionCard>
+            <Divider />
 
-          <Stack direction="row" spacing={1.5} justifyContent="space-between">
-            <Button variant="contained" size="large" startIcon={<SaveIcon />} onClick={save} disabled={saving}>
-              {saving ? "Saving…" : isNew ? "Create page" : "Save page"}
-            </Button>
-            {!isNew && (
-              <Button color="error" startIcon={<DeleteOutlineRounded />} onClick={remove}>
-                Delete page
+            <Box>
+              <Button color="inherit" onClick={() => setMore(m => !m)} endIcon={<ExpandMoreRounded sx={{ transform: more ? "rotate(180deg)" : "none", transition: "transform .2s" }} />} sx={{ fontWeight: 700, ml: -1 }} aria-expanded={more}>
+                More options
               </Button>
-            )}
+              <Collapse in={more} unmountOnExit>
+                <Stack spacing={3} sx={{ pt: 2 }}>
+                  <Stack spacing={2}>
+                    <TextField
+                      label="Cover photo"
+                      value={form.coverImage}
+                      onChange={e => set("coverImage", e.target.value)}
+                      fullWidth
+                      size="small"
+                      InputProps={{ endAdornment: <ImageUploadButton onUploaded={url => set("coverImage", url)} onError={fail} /> }}
+                    />
+                    <TextField label="Details" value={form.description} onChange={e => set("description", e.target.value)} fullWidth multiline minRows={3} />
+                    <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+                      <Autocomplete freeSolo fullWidth size="small" options={categories} value={form.category} onInputChange={(_, v) => set("category", v)} renderInput={params => <TextField {...params} label="Category" placeholder="Picnic" />} />
+                      <TextField
+                        label="Link name"
+                        value={form.slug}
+                        onChange={e => {
+                          setSlugTouched(true);
+                          set("slug", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"));
+                        }}
+                        fullWidth
+                        size="small"
+                        InputProps={{ startAdornment: <InputAdornment position="start">/pay/</InputAdornment> }}
+                      />
+                    </Stack>
+                  </Stack>
+
+                  <Box>
+                    <Label>Extra questions</Label>
+                    <Stack spacing={1.5}>
+                      {form.fields.map((f, i) => {
+                        const patch = (p: Partial<FieldRow>) => set("fields", form.fields.map((x, j) => (j === i ? { ...x, ...p } : x)));
+                        return (
+                          <Stack key={f.id} spacing={1.5}>
+                            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
+                              <TextField label="Question" value={f.label} onChange={e => patch({ label: e.target.value })} fullWidth size="small" />
+                              <TextField select label="Answer" value={f.type} onChange={e => patch({ type: e.target.value as PayFieldType })} size="small" sx={{ minWidth: 180 }}>
+                                {PAY_FIELD_TYPES.map(t => (
+                                  <MenuItem key={t} value={t}>
+                                    {PAY_FIELD_TYPE_LABELS[t]}
+                                  </MenuItem>
+                                ))}
+                              </TextField>
+                              <FormControlLabel control={<Switch size="small" checked={f.required} onChange={e => patch({ required: e.target.checked })} />} label="Required" sx={{ flexShrink: 0, mr: 0 }} />
+                              <IconButton size="small" aria-label="Remove question" onClick={() => set("fields", form.fields.filter((_, j) => j !== i))}>
+                                <DeleteOutlineRounded fontSize="small" />
+                              </IconButton>
+                            </Stack>
+                            {f.type === "select" && <TextField label="Choices" value={f.choices} onChange={e => patch({ choices: e.target.value })} fullWidth size="small" placeholder="S, M, L, XL" />}
+                          </Stack>
+                        );
+                      })}
+                      <Box>
+                        <Button size="small" startIcon={<AddRounded />} disabled={form.fields.length >= PAY_PAGE_LIMITS.fields} onClick={() => set("fields", [...form.fields, { id: newId(), label: "", type: "text", required: false, choices: "" }])}>
+                          Add question
+                        </Button>
+                      </Box>
+                    </Stack>
+                  </Box>
+
+                  <Box>
+                    <Label>Rules</Label>
+                    <Stack spacing={2}>
+                      <Stack>
+                        <FormControlLabel control={<Switch checked={form.isOpen} onChange={e => set("isOpen", e.target.checked)} />} label="Taking payments" />
+                        <FormControlLabel control={<Switch checked={form.allowQuantity} onChange={e => set("allowQuantity", e.target.checked)} />} label="People can pay for more than one" />
+                      </Stack>
+                      <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+                        <TextField label="Closes on" type="datetime-local" value={form.closesAt} onChange={e => set("closesAt", e.target.value)} fullWidth size="small" InputLabelProps={{ shrink: true }} />
+                        <TextField label="Most people in total" type="number" value={form.maxQuantity} onChange={e => set("maxQuantity", e.target.value)} fullWidth size="small" placeholder="No limit" InputLabelProps={{ shrink: true }} />
+                      </Stack>
+                      <TextField label="Thank-you message" value={form.thankYou} onChange={e => set("thankYou", e.target.value)} fullWidth size="small" multiline minRows={2} />
+                    </Stack>
+                  </Box>
+                </Stack>
+              </Collapse>
+            </Box>
+
+            <Stack direction="row" spacing={1.5} justifyContent="space-between">
+              <Button variant="contained" size="large" startIcon={<SaveIcon />} onClick={save} disabled={saving}>
+                {saving ? "Saving…" : isNew ? "Create page" : "Save page"}
+              </Button>
+              {!isNew && (
+                <Button color="error" startIcon={<DeleteOutlineRounded />} onClick={remove}>
+                  Delete page
+                </Button>
+              )}
+            </Stack>
           </Stack>
-        </Stack>
+        </Card>
       ) : tab === 2 && page ? (
         <PayPageReport page={page} payments={payments} />
       ) : (

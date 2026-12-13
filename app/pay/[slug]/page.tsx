@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import PayPageView from "@/components/paypage/PayPageView";
-import { getPublicPayPage } from "@/features/paypage";
+import { getPayer, getPublicPayPage } from "@/features/paypage";
 import { getPublicSettings } from "@/features/settings";
 import { getMemberFromCookies } from "@/lib/server/auth";
 import { ApiError } from "@/lib/server/http/errors";
@@ -31,10 +31,12 @@ export default async function PayPage({ params }: Props) {
   const [{ slug }, settings, store] = await Promise.all([params, getPublicSettings(), cookies()]);
   const page = await load(slug);
   if (!page) notFound();
+  const member = getMemberFromCookies(store);
+  const payer = member ? await getPayer(member.sub) : null;
   return (
     <PayPageView
       page={page}
-      loggedIn={Boolean(getMemberFromCookies(store))}
+      payer={payer}
       site={settings.site}
       sections={visibleHomeSections(settings)}
       registrationOpen={settings.registration.open}

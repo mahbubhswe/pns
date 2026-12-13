@@ -62,6 +62,7 @@ export const homeSectionSchema = z.object({
   heroPrimaryLabel: label,
   heroSecondaryLabel: label,
   heroStyle: z.enum(["scenes", "photos"], { message: "Choose scenes or photos" }),
+  heroAdOn: z.boolean(),
   heroAdImage: z.union([z.literal(""), imageUrl]),
   heroAdAlt: text,
   heroAdLink: z.union([z.literal(""), z.string().trim().max(500).refine(v => v.startsWith("/") || /^https?:\/\//i.test(v), "Link must start with / or https://")]),

@@ -67,8 +67,8 @@ type NavItem = { label: string; href: string; icon: React.ReactNode; perm: Permi
 
 /**
  * Sidebar sections. A section with one visible page shows as a plain link; a
- * section with several opens a flyout on hover (desktop) or expands in place
- * (mobile). Items the user has no permission for are hidden.
+ * section with several expands in place when clicked (a flyout in the
+ * collapsed sidebar). Items the user has no permission for are hidden.
  */
 export const navGroups: Array<{ title: string; icon: React.ReactNode; items: NavItem[] }> = [
   {
@@ -157,39 +157,14 @@ export default function DashboardLayout({ children }: PropsWithChildren) {
   const isSelected = (item: NavItem) =>
     item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(item.href + "/");
 
-  // Sidebar accordion: one section open at a time. Resting state = the section of the current page.
+  // Sidebar accordion: a section opens or closes only when clicked (hovering moved the
+  // rows under the pointer and opened the wrong one). It starts on the current page's section.
   const activeSection = groups.find(g => g.items.length > 1 && g.items.some(isSelected))?.title ?? null;
   const [openSection, setOpenSection] = useState<string | null>(activeSection);
-  const navTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clearNavTimer = () => {
-    if (navTimer.current) clearTimeout(navTimer.current);
-  };
-  // After navigating, rest on the new page's section.
   useEffect(() => {
-    clearNavTimer();
-    setOpenSection(activeSection);
+    if (activeSection) setOpenSection(activeSection);
   }, [activeSection]);
-  useEffect(() => clearNavTimer, []);
-  // Hover intent: open only if the pointer stays on the header a moment (passing over does nothing).
-  const hoverSection = (title: string) => {
-    if (!isDesktop) return;
-    clearNavTimer();
-    navTimer.current = setTimeout(() => setOpenSection(title), 140);
-  };
-  const leaveSectionHeader = () => {
-    if (!isDesktop) return;
-    clearNavTimer();
-  };
-  // Pointer left the whole menu: go back to the current page's section.
-  const leaveNav = () => {
-    if (!isDesktop) return;
-    clearNavTimer();
-    navTimer.current = setTimeout(() => setOpenSection(activeSection), 400);
-  };
-  const toggleSection = (title: string) => {
-    clearNavTimer();
-    setOpenSection(o => (o === title ? null : title));
-  };
+  const toggleSection = (title: string) => setOpenSection(o => (o === title ? null : title));
 
   const logout = async () => {
     try {
@@ -209,7 +184,7 @@ export default function DashboardLayout({ children }: PropsWithChildren) {
             <CircularProgress size={22} />
           </Box>
         ) : (
-          <List dense sx={{ pt: 1 }} onMouseEnter={clearNavTimer} onMouseLeave={leaveNav}>
+          <List dense sx={{ pt: 1 }}>
             {groups.map(group => {
               // Several pages → a section with an inner menu.
               if (group.items.length > 1) {
@@ -220,8 +195,6 @@ export default function DashboardLayout({ children }: PropsWithChildren) {
                     icon={group.icon}
                     hover={isDesktop}
                     expanded={openSection === group.title}
-                    onHeaderEnter={() => hoverSection(group.title)}
-                    onHeaderLeave={leaveSectionHeader}
                     onToggle={() => toggleSection(group.title)}
                     mini={mini}
                     onNavigate={() => setMobileOpen(false)}

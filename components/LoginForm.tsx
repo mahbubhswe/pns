@@ -51,7 +51,9 @@ export default function LoginForm({ site = DEFAULT_SITE_SETTINGS.site }: { site?
       if (!res?.ok) throw new Error("Login failed");
       setToast({ open: true, msg: "Login successful", sev: "success" });
       // Hard navigation so the new cookie is sent with the next request.
-      window.location.assign("/profile");
+      // /auth/login?next=/pay/… returns to that page (same-site paths only).
+      const next = new URLSearchParams(window.location.search).get("next") ?? "";
+      window.location.assign(/^\/(?!\/)/.test(next) ? next : "/profile");
     } catch (err) {
       setToast({ open: true, msg: errorMessage(err, "Login failed"), sev: "error" });
     } finally {

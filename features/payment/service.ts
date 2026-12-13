@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import type { User } from "@/lib/generated/prisma";
 import { ApiError } from "@/lib/server/http/errors";
 import { logger } from "@/lib/server/logger";
-import { getActiveGateway, getGatewayConfig } from "./gateway";
+import { getActiveGateway, getGatewayConfig, isTestTran, tranMark } from "./gateway";
 import { recordOnlineIncome } from "@/features/accounting/service";
 import { createCheckout, validatePayment, type ValidatedPayment } from "./sslcommerz";
 import type { StartPaymentInput } from "./schema";
@@ -13,8 +13,8 @@ import type { StartPaymentInput } from "./schema";
 const lastTenDigits = (v: string) => v.replace(/\D/g, "").slice(-10);
 
 /** Unique per attempt, ≤ 30 characters as the gateway requires. */
-function newTranId(userId: number): string {
-  return `PNS${userId}T${Date.now().toString(36)}${randomBytes(3).toString("hex")}`.toUpperCase();
+function newTranId(userId: number, mark: string): string {
+  return `PNS${userId}${mark}${Date.now().toString(36)}${randomBytes(3).toString("hex")}`.toUpperCase();
 }
 
 /** Create a checkout session for an unpaid application; returns the gateway URL. */
@@ -23,7 +23,7 @@ export async function startPayment(user: User, origin: string, siteName: string)
   const gw = await getActiveGateway();
   if (!gw) throw ApiError.badRequest("Online payment is not available right now. Please try again later.");
 
-  const tranId = newTranId(user.id);
+  const tranId = newTranId(user.id, tranMark(gw));
   await prisma.user.update({ where: { id: user.id }, data: { paymentTranId: tranId, paymentMethod: "ONLINE" } });
 
   const cb = `${origin}/api/payments/sslcommerz`;
@@ -123,7 +123,7 @@ export async function bookUnrecordedMembershipFees(): Promise<number> {
 export async function bookMembershipFee(user: User): Promise<string | null> {
   try {
     const gw = await getGatewayConfig();
-    if (!gw.incomeAccountId || !user.paymentTranId) return null;
+    if (!gw.incomeAccountId || !user.paymentTranId || isTestTran(user.paymentTranId)) return null;
     return await recordOnlineIncome({
       accountId: gw.incomeAccountId,
       headId: gw.incomeHeadId,

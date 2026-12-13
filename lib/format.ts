@@ -36,6 +36,21 @@ export function formatDate(value: string | Date | null | undefined, style: "shor
   });
 }
 
+const dhakaDateTime = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Dhaka" });
+
+/**
+ * "26 December 2026, 4:09 PM", always in Bangladesh time. The server and the
+ * visitor's browser may sit in different time zones; a fixed zone gives both
+ * the same text (no hydration mismatch) and the time the society means.
+ */
+export function formatDateTime(value: string | Date | null | undefined): string {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  const part = Object.fromEntries(dhakaDateTime.formatToParts(d).map(x => [x.type, x.value]));
+  return `${part.day} ${part.month} ${part.year}, ${part.hour}:${part.minute} ${(part.dayPeriod ?? "").toUpperCase()}`;
+}
+
 export function timeAgo(value: string | Date | null | undefined): string {
   if (!value) return "never";
   const diff = Date.now() - new Date(value).getTime();

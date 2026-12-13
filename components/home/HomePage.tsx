@@ -150,7 +150,7 @@ export default function HomePage({ settings, news = [], committee = [] }: Props)
   const usePhotos = home.heroStyle === "photos" && home.slides.length > 0;
 
   // Advertisement image over the hero (Landing page → Hero): top right on wide screens, top centre on phones.
-  const adImage = home.heroAdImage ? (
+  const adImage = home.heroAdOn && home.heroAdImage ? (
     <Box
       component={home.heroAdLink ? "a" : "div"}
       {...(home.heroAdLink ? { href: home.heroAdLink, ...(/^https?:/i.test(home.heroAdLink) ? { target: "_blank", rel: "noreferrer" } : {}) } : {})}

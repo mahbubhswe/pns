@@ -7,11 +7,11 @@ import type { PagePayment, PaymentPage, Prisma } from "@/lib/generated/prisma";
 import { ApiError } from "@/lib/server/http/errors";
 import { logger } from "@/lib/server/logger";
 import { sendMail } from "@/lib/server/mail/mailer";
-import { getActiveGateway, getGatewayConfig } from "@/features/payment/gateway";
+import { getActiveGateway, getGatewayConfig, isTestTran, tranMark } from "@/features/payment/gateway";
 import { recordOnlineIncome } from "@/features/accounting/service";
 import { createCheckout, type ValidatedPayment } from "@/features/payment/sslcommerz";
 import { formatPaymentRef, type PayField, type PayOption, type PayPageClosedReason } from "@/lib/shared/paypage";
-import type { MemberPaymentDto, MemberPaymentsResponse, PagePaymentDto, PayPageDto, PayPageStats, PublicPayPageDto } from "@/types/api";
+import type { PayerDto, MemberPaymentDto, MemberPaymentsResponse, PagePaymentDto, PayPageDto, PayPageStats, PublicPayPageDto } from "@/types/api";
 import type { SavePayPageInput, SubmitPayPageInput } from "./schema";
 
 /** Transaction ids of page payments start with this, so gateway callbacks can tell them from membership fees. */
@@ -226,8 +226,8 @@ const CLOSED_MESSAGE: Record<Exclude<PayPageClosedReason, null>, string> = {
   gateway: "Online payment is not available right now. Please try again later.",
 };
 
-function newTranId(paymentId: number): string {
-  return `${TRAN_PREFIX}${paymentId}T${Date.now().toString(36)}${randomBytes(3).toString("hex")}`.toUpperCase();
+function newTranId(paymentId: number, mark: string): string {
+  return `${TRAN_PREFIX}${paymentId}${mark}${Date.now().toString(36)}${randomBytes(3).toString("hex")}`.toUpperCase();
 }
 
 /**
@@ -266,14 +266,21 @@ export function pricePayment(page: PaymentPage, input: SubmitPayPageInput, spots
   return { items, answers, quantity, amount };
 }
 
+/** Who a payment is made as: the logged-in member's own profile. */
+export async function getPayer(memberId: number): Promise<PayerDto | null> {
+  const u = await prisma.user.findUnique({ where: { id: memberId }, select: { ownerNameEnglish: true, contactNumber: true, email: true, pnsId: true } });
+  return u ? { name: u.ownerNameEnglish, phone: u.contactNumber, email: u.email || null, pnsId: u.pnsId } : null;
+}
+
 /**
- * Save a visitor's submission (unpaid) and open a gateway checkout for it.
- * Returns the gateway URL to send them to.
+ * Save a member's submission (unpaid) and open a gateway checkout for it.
+ * Only logged-in members pay; their name, phone and email come from their
+ * profile. Returns the gateway URL to send them to.
  */
 export async function submitPayPage(
   slug: string,
   input: SubmitPayPageInput,
-  member: { id: number } | null,
+  member: { id: number },
   origin: string,
   siteName: string
 ): Promise<{ paymentUrl: string; ref: string }> {
@@ -281,7 +288,8 @@ export async function submitPayPage(
   if (!page) throw ApiError.notFound("This page does not exist.");
   const { closedReason, spotsLeft } = await availability(page);
   if (closedReason) throw ApiError.forbidden(CLOSED_MESSAGE[closedReason]);
-  if (page.membersOnly && !member) throw ApiError.unauthorized("Please log in as a member to pay for this.");
+  const payer = await getPayer(member.id);
+  if (!payer) throw ApiError.unauthorized("Please log in again to pay.");
 
   const { items, answers, quantity, amount } = pricePayment(page, input, spotsLeft);
 
@@ -291,10 +299,10 @@ export async function submitPayPage(
   const created = await prisma.pagePayment.create({
     data: {
       pageId: page.id,
-      name: input.name,
-      phone: input.phone,
-      email: input.email,
-      memberId: member?.id ?? null,
+      name: payer.name,
+      phone: payer.phone,
+      email: payer.email,
+      memberId: member.id,
       items: items as unknown as Prisma.InputJsonValue,
       answers: answers as unknown as Prisma.InputJsonValue,
       quantity,
@@ -303,7 +311,7 @@ export async function submitPayPage(
     },
   });
   const ref = formatPaymentRef(created.id, created.createdAt);
-  const tranId = newTranId(created.id);
+  const tranId = newTranId(created.id, tranMark(gw));
   await prisma.pagePayment.update({ where: { id: created.id }, data: { ref, tranId } });
 
   const cb = `${origin}/api/payments/sslcommerz`;
@@ -311,7 +319,7 @@ export async function submitPayPage(
     tranId,
     amount,
     productName: `${siteName}: ${page.title}`.slice(0, 250),
-    customer: { name: input.name, email: input.email ?? "no-reply@example.com", phone: input.phone, address: "Purbachal" },
+    customer: { name: payer.name, email: payer.email ?? "no-reply@example.com", phone: payer.phone, address: "Purbachal" },
     urls: { success: `${cb}/success`, fail: `${cb}/fail`, cancel: `${cb}/cancel`, ipn: `${cb}/ipn` },
     ref,
   });
@@ -333,7 +341,7 @@ export const DEFAULT_ONLINE_HEAD = "Online collections";
 export async function bookPagePayment(payment: PagePayment & { page: PaymentPage }): Promise<string | null> {
   try {
     const gw = await getGatewayConfig();
-    if (!gw.incomeAccountId || !payment.tranId || payment.status !== "PAID") return null;
+    if (!gw.incomeAccountId || !payment.tranId || isTestTran(payment.tranId) || payment.status !== "PAID") return null;
     const items = (Array.isArray(payment.items) ? (payment.items as unknown as Item[]) : []).map(i => (i.qty > 1 ? `${i.label} × ${i.qty}` : i.label)).join(", ");
     return await recordOnlineIncome({
       accountId: gw.incomeAccountId,

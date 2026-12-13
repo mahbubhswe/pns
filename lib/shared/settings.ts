@@ -78,6 +78,8 @@ export type SiteSettings = {
     heroPrimaryLabel: string;
     heroSecondaryLabel: string;
     heroStyle: HeroStyle;
+    /** Advertisement switch: off hides the image without losing it. */
+    heroAdOn: boolean;
     /** Promotional image shown over the hero (PNG/JPEG; empty = none), e.g. an event poster. */
     heroAdImage: string;
     heroAdAlt: string;
@@ -146,6 +148,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
     heroPrimaryLabel: "Become a member",
     heroSecondaryLabel: "Member login",
     heroStyle: "scenes",
+    heroAdOn: true,
     heroAdImage: "",
     heroAdAlt: "",
     heroAdLink: "",

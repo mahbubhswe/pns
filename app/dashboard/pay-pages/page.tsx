@@ -87,7 +87,6 @@ export default function PayPagesPage() {
                     <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
                       <Typography sx={{ fontWeight: 800, fontSize: 17 }}>{p.title}</Typography>
                       <Chip size="small" color={state.color} label={state.label} />
-                      {p.membersOnly && <Chip size="small" variant="outlined" label="Members only" />}
                       {p.category && <Chip size="small" variant="outlined" label={p.category} />}
                       {p.cardTemplateId !== null && <Chip size="small" variant="outlined" label="Gives a card" />}
                     </Stack>

@@ -92,7 +92,7 @@ export default function GatewaySettingsCard({ onSaved, onError }: { onSaved: (ms
             <Stack direction={{ xs: "column", sm: "row" }} spacing={3}>
               <FormControlLabel
                 control={<Switch checked={form.sandbox} onChange={e => setForm(f => ({ ...f, sandbox: e.target.checked }))} />}
-                label="Sandbox (test mode — no real money)"
+                label="Sandbox (test: no real money, nothing goes into the accounts)"
               />
               <FormControlLabel
                 control={<Switch checked={form.enabled} onChange={e => setForm(f => ({ ...f, enabled: e.target.checked }))} />}
@@ -103,14 +103,14 @@ export default function GatewaySettingsCard({ onSaved, onError }: { onSaved: (ms
               <TextField
                 select
                 label="Record online payments into"
-                required
+                required={!form.sandbox}
                 value={form.incomeAccountId ?? ""}
                 onChange={e => setForm(f => ({ ...f, incomeAccountId: e.target.value === "" ? null : Number(e.target.value) }))}
                 fullWidth
                 helperText={
                   form.incomeAccountId
                     ? "Every online payment (fees and payment pages) is added to the accounts as income automatically."
-                    : "Required. Choose the bank or cash account the gateway pays into."
+                    : form.sandbox ? "Not needed for sandbox tests. Required before going live." : "Required. Choose the bank or cash account the gateway pays into."
                 }
               >
                 <MenuItem value="" disabled>
