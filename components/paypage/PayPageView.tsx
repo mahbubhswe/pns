@@ -76,14 +76,14 @@ export default function PayPageView({ page, payer, ...chrome }: PublicChrome & {
   return (
     <PublicShell {...chrome}>
       {/* Banner: the cover photo edge to edge, with the title on it (a plain band when there is no photo). */}
-      <Box sx={{ position: "relative", mt: { xs: -5, md: -8 }, height: page.coverImage ? { xs: 260, sm: 340, md: 440 } : { xs: 180, md: 240 }, bgcolor: "#0B1A14", overflow: "hidden", ...MOTION }}>
+      <Box sx={{ position: "relative", mt: { xs: -5, md: -8 }, height: page.coverImage ? { xs: "clamp(190px, 30vh, 260px)", md: "clamp(230px, 36vh, 400px)" } : { xs: 170, md: 220 }, bgcolor: "#0B1A14", overflow: "hidden", ...MOTION }}>
         {page.coverImage && (
           <Box sx={{ position: "absolute", inset: 0, animation: "pay-zoom 9s ease-out both" }}>
             <Image src={page.coverImage} alt="" fill unoptimized priority sizes="100vw" style={{ objectFit: "cover" }} />
           </Box>
         )}
         <Box sx={{ position: "absolute", inset: 0, background: `linear-gradient(180deg, rgba(8,20,16,0) 0%, rgba(8,20,16,.08) 62%, ${theme.palette.background.default} 100%)` }} />
-        <Container maxWidth="sm" sx={{ position: "relative", height: "100%", display: "flex", flexDirection: "column", justifyContent: "flex-end", pb: { xs: 12, md: 17 }, color: "#fff" }}>
+        <Container maxWidth="sm" sx={{ position: "relative", height: "100%", display: "flex", flexDirection: "column", justifyContent: "flex-end", pb: { xs: 11, md: 15 }, color: "#fff" }}>
           <Typography variant="h3" component="h1" sx={{ animation: "pay-up .7s cubic-bezier(.22,1,.36,1) .1s both", fontSize: { xs: 28, md: 44 }, textShadow: "0 1px 10px rgba(0,0,0,.45)" }}>
             {page.title}
           </Typography>
@@ -106,8 +106,8 @@ export default function PayPageView({ page, payer, ...chrome }: PublicChrome & {
                 animation: "pay-up .8s cubic-bezier(.22,1,.36,1) .25s both",
                 maxWidth: 560,
                 mx: "auto",
-                mt: { xs: -9, md: -14 },
-                p: { xs: 2.5, md: 4 },
+                mt: { xs: -9, md: -13 },
+                p: { xs: 2.25, md: 3 },
                 borderRadius: "28px",
                 border: 0,
                 boxShadow: "none",
@@ -166,7 +166,7 @@ export default function PayPageView({ page, payer, ...chrome }: PublicChrome & {
                     </Typography>
                   </Box>
                 </Stack>
-                <Divider sx={{ my: 2.5 }} />
+                <Divider sx={{ my: 2 }} />
               </>
             )}
 
@@ -243,7 +243,7 @@ export default function PayPageView({ page, payer, ...chrome }: PublicChrome & {
 
 
             {/* The bill */}
-            <Divider sx={{ my: 2.5 }} />
+            <Divider sx={{ my: 2 }} />
             <Stack spacing={0.75}>
               {chosen.map(o => (
                 <Line key={o.id} label={qty[o.id] > 1 ? `${o.label} × ${qty[o.id]}` : o.label} value={`৳${bdt(qty[o.id] * o.amount)}`} />
@@ -266,12 +266,12 @@ export default function PayPageView({ page, payer, ...chrome }: PublicChrome & {
                 fullWidth
                 disabled={!ready || busy}
                 startIcon={busy ? <CircularProgress size={18} color="inherit" /> : undefined}
-                sx={{ mt: 2.5, py: 1.4, borderRadius: 999, fontWeight: 800 }}
+                sx={{ mt: 2, py: 1.3, borderRadius: 999, fontWeight: 800 }}
               >
                 {busy ? "Opening payment…" : total > 0 ? `Pay ৳${bdt(total)}` : "Pay"}
               </Button>
             ) : (
-              <Button component={Link} href={`/auth/login?next=${encodeURIComponent(`/pay/${page.slug}`)}`} variant="contained" size="large" fullWidth startIcon={<LockRounded />} sx={{ mt: 2.5, py: 1.4, borderRadius: 999, fontWeight: 800 }}>
+              <Button component={Link} href={`/auth/login?next=${encodeURIComponent(`/pay/${page.slug}`)}`} variant="contained" size="large" fullWidth startIcon={<LockRounded />} sx={{ mt: 2, py: 1.3, borderRadius: 999, fontWeight: 800 }}>
                 Log in to pay
               </Button>
             )}
