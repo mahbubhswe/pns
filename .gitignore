@@ -52,3 +52,5 @@ next-env.d.ts
 
 # Local database backups (personal data, never commit)
 backups/
+# Personal documents stored on this machine (own server / VPS)
+storage/

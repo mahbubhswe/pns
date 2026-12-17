@@ -13,7 +13,9 @@ import { del as blobDel, get as blobGet, put as blobPut } from "@vercel/blob";
  * Two drivers:
  *  - Vercel Blob when `BLOB_READ_WRITE_TOKEN` is set (required on Vercel,
  *    whose filesystem is read-only);
- *  - local disk under `public/` otherwise (development / self-hosted).
+ *  - local disk otherwise (own server / VPS): `public/uploads` for files the
+ *    site shows, and `PRIVATE_UPLOAD_DIR` (outside `public/`) for personal
+ *    documents, stored as "private:<path>" and read only by our own routes.
  *
  * All upload endpoints go through `persistUpload`, so swapping to S3 or any
  * other provider later is a one-file change.
@@ -48,6 +50,27 @@ export async function persistUpload(file: UploadFile, options: PersistOptions): 
   return writeLocal(bytes, folder, fileName);
 }
 
+/** Stored-value prefix of personal documents kept on this machine's disk. */
+const PRIVATE_SCHEME = "private:";
+const privateRoot = () => path.resolve(process.cwd(), env.PRIVATE_UPLOAD_DIR);
+
+const CONTENT_TYPES: Record<string, string> = {
+  ".pdf": "application/pdf",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+};
+
+/** Read a file from disk, never outside `root`. */
+function readLocal(root: string, relative: string): StoredFile | null {
+  const abs = path.resolve(root, relative);
+  if (!abs.startsWith(root + path.sep) || !fs.existsSync(abs)) return null;
+  const bytes = new Uint8Array(fs.readFileSync(abs));
+  return { body: bytes, contentType: CONTENT_TYPES[path.extname(abs).toLowerCase()] ?? "application/octet-stream", size: bytes.byteLength };
+}
+
 /** Files in a private Blob store can only be read with its token. */
 export const isPrivateBlobUrl = (url: string) => /^https:\/\/[^/]+\.private\.blob\.vercel-storage\.com\//i.test(url);
 
@@ -61,8 +84,16 @@ export const hasPrivateStorage = () => Boolean(env.BLOB_PRIVATE_READ_WRITE_TOKEN
  * private store it falls back to `persistUpload`.
  */
 export async function persistPrivateUpload(file: UploadFile, options: PersistOptions): Promise<string> {
-  if (!env.BLOB_PRIVATE_READ_WRITE_TOKEN) return persistUpload(file, options);
   const fileName = buildFileName(file.name, options.label);
+  if (!env.BLOB_PRIVATE_READ_WRITE_TOKEN) {
+    if (env.BLOB_READ_WRITE_TOKEN || isVercel()) return persistUpload(file, options);
+    // Own server: a folder the web server doesn't serve.
+    const folder = options.folder ?? "general";
+    const absDir = path.join(privateRoot(), folder);
+    fs.mkdirSync(absDir, { recursive: true });
+    fs.writeFileSync(path.join(absDir, fileName), Buffer.from(await file.arrayBuffer()));
+    return `${PRIVATE_SCHEME}${folder}/${fileName}`;
+  }
   const result = await blobPut(`${blobPrefix(options.folder ?? "general")}/${fileName}`, Buffer.from(await file.arrayBuffer()), {
     access: "private",
     token: env.BLOB_PRIVATE_READ_WRITE_TOKEN,
@@ -120,6 +151,7 @@ export type StoredFile = { body: ReadableStream<Uint8Array> | Uint8Array; conten
  * preview. Returns null when the file does not exist.
  */
 export async function readStoredFile(publicUrl: string): Promise<StoredFile | null> {
+  if (publicUrl.startsWith(PRIVATE_SCHEME)) return readLocal(privateRoot(), publicUrl.slice(PRIVATE_SCHEME.length));
   if (isPrivateBlobUrl(publicUrl)) {
     if (!env.BLOB_PRIVATE_READ_WRITE_TOKEN) throw new Error("BLOB_PRIVATE_READ_WRITE_TOKEN is not set");
     const res = await blobGet(publicUrl, { access: "private", token: env.BLOB_PRIVATE_READ_WRITE_TOKEN, useCache: false });
@@ -139,12 +171,7 @@ export async function readStoredFile(publicUrl: string): Promise<StoredFile | nu
   }
 
   if (!publicUrl.startsWith("/uploads/")) return null;
-  const abs = path.join(process.cwd(), "public", publicUrl.replace(/^\/+/, ""));
-  const uploadsRoot = path.join(process.cwd(), "public", "uploads");
-  if (!abs.startsWith(uploadsRoot) || !fs.existsSync(abs)) return null; // never escape the uploads dir
-  const bytes = new Uint8Array(fs.readFileSync(abs));
-  const contentType = path.extname(abs).toLowerCase() === ".pdf" ? "application/pdf" : "application/octet-stream";
-  return { body: bytes, contentType, size: bytes.byteLength };
+  return readLocal(path.join(process.cwd(), "public", "uploads"), publicUrl.replace(/^\/+uploads\/+/, ""));
 }
 
 // ---------------------------------------------------------------------------

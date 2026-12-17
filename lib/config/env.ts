@@ -47,6 +47,8 @@ const envSchema = z.object({
   BLOB_ACCESS_LEVEL: z.enum(["public", "private"]).default("public"),
   /** Token of a separate PRIVATE Blob store, for NID, ownership proofs and receipts. */
   BLOB_PRIVATE_READ_WRITE_TOKEN: optionalString,
+  /** Without Blob (own server/VPS): folder for personal documents, outside public/ so the web can't open them. */
+  PRIVATE_UPLOAD_DIR: z.string().default("storage/private"),
 
   VERCEL: optionalString,
   VERCEL_URL: optionalString,
