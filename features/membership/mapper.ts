@@ -1,5 +1,5 @@
 import type { User } from "@/lib/generated/prisma";
-import { memberStatusToUi } from "@/lib/shared/membership";
+import { memberFilePath, memberStatusToUi } from "@/lib/shared/membership";
 import type { MemberDto, TrackApplicationDto } from "@/types/api";
 
 const iso = (d: Date | string) => (d instanceof Date ? d.toISOString() : String(d));
@@ -18,7 +18,8 @@ export function toMemberDto(user: User): MemberDto {
     plotNumber: user.plotNumber,
     plotSize: user.plotSize,
     ownershipProofType: user.ownershipProofType,
-    ownershipProofFile: user.ownershipProofFile ?? null,
+    // Personal documents: our checked link, never the storage URL.
+    ownershipProofFile: user.ownershipProofFile ? memberFilePath(user.id, "proof") : null,
     ownerNameEnglish: user.ownerNameEnglish,
     ownerNameBangla: user.ownerNameBangla,
     contactNumber: user.contactNumber,
@@ -27,12 +28,12 @@ export function toMemberDto(user: User): MemberDto {
     permanentAddress: user.permanentAddress,
     email: user.email,
     ownerPhoto: user.ownerPhoto ?? null,
-    nidFile: user.nidFile ?? null,
+    nidFile: user.nidFile ? memberFilePath(user.id, "nid") : null,
     paymentMethod: user.paymentMethod,
     bkashTransactionId: user.bkashTransactionId ?? null,
     bkashAccountNumber: user.bkashAccountNumber ?? null,
     bankAccountNumberFrom: user.bankAccountNumberFrom ?? null,
-    paymentReceipt: user.paymentReceipt ?? null,
+    paymentReceipt: user.paymentReceipt ? memberFilePath(user.id, "receipt") : null,
     membershipFee: user.membershipFee,
     paymentStatus: user.paymentStatus,
     paymentTranId: user.paymentTranId ?? null,

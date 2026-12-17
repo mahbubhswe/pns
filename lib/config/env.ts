@@ -45,6 +45,8 @@ const envSchema = z.object({
   BLOB_UPLOAD_PREFIX: z.string().default("pns-membership"),
   BLOB_PREVIEW_PREFIX: optionalString,
   BLOB_ACCESS_LEVEL: z.enum(["public", "private"]).default("public"),
+  /** Token of a separate PRIVATE Blob store, for NID, ownership proofs and receipts. */
+  BLOB_PRIVATE_READ_WRITE_TOKEN: optionalString,
 
   VERCEL: optionalString,
   VERCEL_URL: optionalString,

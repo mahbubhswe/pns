@@ -479,13 +479,15 @@ function DocRow({
   busy?: boolean;
   accept?: string;
 }) {
-  const isImage = url && /\.(png|jpe?g|webp|gif)(\?|$)/i.test(url);
+  // Personal documents come through /api/files/… (no extension): try them as an image, fall back to an icon.
+  const [broken, setBroken] = React.useState(false);
+  const isImage = url && !broken && (/\.(png|jpe?g|webp|gif)(\?|$)/i.test(url) || url.startsWith("/api/files/"));
   return (
     <Stack direction="row" spacing={1.5} alignItems="center">
       <Box sx={{ width: 40, height: 40, borderRadius: 2, overflow: "hidden", bgcolor: "action.hover", display: "grid", placeItems: "center", flexShrink: 0 }}>
         {isImage ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          <img src={url} alt="" onError={() => setBroken(true)} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         ) : (
           <DescriptionRounded fontSize="small" color="action" />
         )}

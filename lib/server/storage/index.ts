@@ -5,6 +5,7 @@ import { env, isVercel } from "@/lib/config/env";
 import { UPLOAD_FOLDERS } from "@/lib/config/constants";
 import type { UploadFile } from "@/lib/server/http/multipart";
 import { logger } from "@/lib/server/logger";
+import { del as blobDel, get as blobGet, put as blobPut } from "@vercel/blob";
 
 /**
  * File storage abstraction.
@@ -47,6 +48,52 @@ export async function persistUpload(file: UploadFile, options: PersistOptions): 
   return writeLocal(bytes, folder, fileName);
 }
 
+/** Files in a private Blob store can only be read with its token. */
+export const isPrivateBlobUrl = (url: string) => /^https:\/\/[^/]+\.private\.blob\.vercel-storage\.com\//i.test(url);
+
+/** True when personal documents go to a private store. */
+export const hasPrivateStorage = () => Boolean(env.BLOB_PRIVATE_READ_WRITE_TOKEN);
+
+/**
+ * Store a personal document (NID, ownership proof, receipt). It goes to the
+ * private Blob store when one is set up, so its URL alone opens nothing; it
+ * must then be served through a route that checks who is asking. Without a
+ * private store it falls back to `persistUpload`.
+ */
+export async function persistPrivateUpload(file: UploadFile, options: PersistOptions): Promise<string> {
+  if (!env.BLOB_PRIVATE_READ_WRITE_TOKEN) return persistUpload(file, options);
+  const fileName = buildFileName(file.name, options.label);
+  const result = await blobPut(`${blobPrefix(options.folder ?? "general")}/${fileName}`, Buffer.from(await file.arrayBuffer()), {
+    access: "private",
+    token: env.BLOB_PRIVATE_READ_WRITE_TOKEN,
+    contentType: file.type || "application/octet-stream",
+    addRandomSuffix: true,
+  });
+  return result.url;
+}
+
+/** Copy an already-stored file into the private store (used to move old documents). */
+export async function copyToPrivateStorage(url: string, label: string): Promise<string> {
+  if (!env.BLOB_PRIVATE_READ_WRITE_TOKEN) throw new Error("BLOB_PRIVATE_READ_WRITE_TOKEN is not set");
+  const file = await readStoredFile(url);
+  if (!file) throw new Error(`File not found: ${url}`);
+  const bytes = file.body instanceof Uint8Array ? file.body : new Uint8Array(await new Response(file.body).arrayBuffer());
+  const name = decodeURIComponent(url.split("/").pop() || "file").replace(/^\d+-[0-9a-f]{8}-/, "");
+  const result = await blobPut(`${env.BLOB_UPLOAD_PREFIX}/${buildFileName(name, label)}`, Buffer.from(bytes), {
+    access: "private",
+    token: env.BLOB_PRIVATE_READ_WRITE_TOKEN,
+    contentType: file.contentType,
+    addRandomSuffix: true,
+  });
+  return result.url;
+}
+
+/** Delete a file from the public Blob store (after it was copied to the private one). */
+export async function deletePublicBlob(url: string): Promise<void> {
+  if (!env.BLOB_READ_WRITE_TOKEN || !/\.public\.blob\.vercel-storage\.com\//i.test(url)) return;
+  await blobDel(url, { token: env.BLOB_READ_WRITE_TOKEN });
+}
+
 /**
  * Delete a previously stored file when it lives on local disk. Blob deletions
  * are intentionally not attempted (requires a separate API); callers should
@@ -73,6 +120,12 @@ export type StoredFile = { body: ReadableStream<Uint8Array> | Uint8Array; conten
  * preview. Returns null when the file does not exist.
  */
 export async function readStoredFile(publicUrl: string): Promise<StoredFile | null> {
+  if (isPrivateBlobUrl(publicUrl)) {
+    if (!env.BLOB_PRIVATE_READ_WRITE_TOKEN) throw new Error("BLOB_PRIVATE_READ_WRITE_TOKEN is not set");
+    const res = await blobGet(publicUrl, { access: "private", token: env.BLOB_PRIVATE_READ_WRITE_TOKEN, useCache: false });
+    if (!res || res.statusCode !== 200) return null;
+    return { body: res.stream, contentType: res.blob.contentType || "application/octet-stream", size: res.blob.size || null };
+  }
   if (/^https:\/\//i.test(publicUrl)) {
     const res = await fetch(publicUrl, { cache: "no-store" });
     if (res.status === 404) return null;

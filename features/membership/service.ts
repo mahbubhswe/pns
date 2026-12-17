@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma, User } from "@/lib/generated/prisma";
 import { BCRYPT_ROUNDS } from "@/lib/config/constants";
 import { ApiError } from "@/lib/server/http/errors";
-import { GENERAL_PNS_ID, MEMBERSHIP_FEE_DEFAULT, formatApplicationRef, formatPnsId, memberStatusFromUi, normalizePnsId, MEMBER_DOCUMENTS, type MemberDocumentKind } from "@/lib/shared/membership";
+import { GENERAL_PNS_ID, MEMBERSHIP_FEE_DEFAULT, formatApplicationRef, formatPnsId, memberStatusFromUi, normalizePnsId, MEMBER_DOCUMENTS, PRIVATE_MEMBER_FILES, type MemberDocumentKind, type PrivateMemberFile } from "@/lib/shared/membership";
 import type { MembershipStats } from "@/types/api";
 import type {
   ImportMemberRow,
@@ -216,6 +216,12 @@ export async function importMembers(rows: ImportMemberRow[]): Promise<ImportResu
 }
 
 const lastTenDigits = (v: string) => v.replace(/\D/g, "").slice(-10);
+
+/** Where a member's personal document is stored (null when there is none). */
+export async function getMemberFileUrl(id: number, kind: PrivateMemberFile): Promise<string | null> {
+  const user = await prisma.user.findUnique({ where: { id }, select: { ownershipProofFile: true, nidFile: true, paymentReceipt: true } });
+  return user?.[PRIVATE_MEMBER_FILES[kind]] ?? null;
+}
 
 /** Staff: put a member's photo, ownership proof or NID on file (replaces the old one). */
 export async function setMemberDocument(id: number, kind: MemberDocumentKind, url: string): Promise<User> {

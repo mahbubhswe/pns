@@ -11,7 +11,7 @@ import {
   route,
   type ParsedMultipart,
 } from "@/lib/server/http";
-import { persistUpload } from "@/lib/server/storage";
+import { persistPrivateUpload, persistUpload } from "@/lib/server/storage";
 import { UPLOAD_LIMITS } from "@/lib/config/constants";
 import { logger } from "@/lib/server/logger";
 import { registerMember, registerMemberSchema } from "@/features/membership";
@@ -26,13 +26,14 @@ async function persistOptional(
   files: ParsedMultipart["files"],
   field: string,
   label: string,
-  accept: (mime: string) => boolean
+  accept: (mime: string) => boolean,
+  personal = false
 ): Promise<string | null> {
   const file = pickFile(files, field);
   if (!file) return null;
   assertMimeType(file, accept, `${field} must be an image or PDF`);
   assertFileSize(file, UPLOAD_LIMITS.documentBytes);
-  return persistUpload(file, { label });
+  return personal ? persistPrivateUpload(file, { label }) : persistUpload(file, { label });
 }
 
 export const OPTIONS = preflight(CORS_METHODS);
@@ -54,9 +55,9 @@ export const POST = route(
     const input = registerMemberSchema.parse(fields);
 
     const uploaded = {
-      ownershipProofFile: await persistOptional(files, "ownershipProofFile", "ownershipProof", isImageOrPdfMime),
+      ownershipProofFile: await persistOptional(files, "ownershipProofFile", "ownershipProof", isImageOrPdfMime, true),
       ownerPhoto: await persistOptional(files, "ownerPhoto", "ownerPhoto", isImageOrPdfMime),
-      nidFile: await persistOptional(files, "nidFile", "nid", isImageOrPdfMime),
+      nidFile: await persistOptional(files, "nidFile", "nid", isImageOrPdfMime, true),
     };
     if (!uploaded.nidFile) throw ApiError.badRequest("Please upload a photo of your NID card.");
 

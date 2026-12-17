@@ -66,6 +66,19 @@ export const MEMBER_DOCUMENTS = {
 export type MemberDocumentKind = keyof typeof MEMBER_DOCUMENTS;
 export const MEMBER_DOCUMENT_KINDS = Object.keys(MEMBER_DOCUMENTS) as MemberDocumentKind[];
 
+/**
+ * Personal documents that only the member and committee staff may open. They
+ * are never handed out by their storage URL, only through
+ * /api/files/members/<id>/<kind>, which checks who is asking.
+ */
+export const PRIVATE_MEMBER_FILES = {
+  proof: "ownershipProofFile",
+  nid: "nidFile",
+  receipt: "paymentReceipt",
+} as const;
+export type PrivateMemberFile = keyof typeof PRIVATE_MEMBER_FILES;
+export const memberFilePath = (memberId: number, kind: PrivateMemberFile) => `/api/files/members/${memberId}/${kind}`;
+
 export const OWNERSHIP_PROOF_TYPES = ["LD_TAX_RECEIPT", "MUTATION_PAPER", "BDS_KHATIAN"] as const;
 export type OwnershipProofType = (typeof OWNERSHIP_PROOF_TYPES)[number];
 
