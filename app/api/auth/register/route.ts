@@ -56,7 +56,9 @@ export const POST = route(
     const uploaded = {
       ownershipProofFile: await persistOptional(files, "ownershipProofFile", "ownershipProof", isImageOrPdfMime),
       ownerPhoto: await persistOptional(files, "ownerPhoto", "ownerPhoto", isImageOrPdfMime),
+      nidFile: await persistOptional(files, "nidFile", "nid", isImageOrPdfMime),
     };
+    if (!uploaded.nidFile) throw ApiError.badRequest("Please upload a photo of your NID card.");
 
     const membershipFee = feeForPaymentMethod(settings, "ONLINE", input.membershipType);
     const user = await registerMember(input, uploaded, membershipFee);

@@ -39,10 +39,32 @@ export function formatApplicationRef(id: number, createdAt: Date = new Date()): 
   return `APP-${createdAt.getFullYear()}-${String(id).padStart(5, "0")}`;
 }
 
-/** Membership ID assigned on approval when the member has none, e.g. PNS-00042. */
-export function formatPnsId(id: number): string {
-  return `PNS-${String(id).padStart(5, "0")}`;
+/**
+ * PNS IDs: P + five digits for a General member (P00042); an Associate member
+ * gets the plot owner's ID plus a number (P00042-1, P00042-2…).
+ */
+export function formatPnsId(n: number): string {
+  return `P${String(n).padStart(5, "0")}`;
 }
+export const GENERAL_PNS_ID = /^P(\d{5,})$/;
+
+/**
+ * Reads a General member's PNS ID the way people type it ("p42", "P 00042",
+ * the old "PNS-00042") and returns it as P00042; null when it isn't one.
+ */
+export function normalizePnsId(value: string | null | undefined): string | null {
+  const m = String(value ?? "").toUpperCase().replace(/\s+/g, "").match(/^P(?:NS)?-?(\d{1,6})$/);
+  return m ? formatPnsId(Number(m[1])) : null;
+}
+
+/** Documents kept for a member, by the name used in uploads (e.g. "P00012-photo.jpg"). */
+export const MEMBER_DOCUMENTS = {
+  photo: { field: "ownerPhoto", label: "Photo" },
+  proof: { field: "ownershipProofFile", label: "Ownership proof" },
+  nid: { field: "nidFile", label: "NID" },
+} as const;
+export type MemberDocumentKind = keyof typeof MEMBER_DOCUMENTS;
+export const MEMBER_DOCUMENT_KINDS = Object.keys(MEMBER_DOCUMENTS) as MemberDocumentKind[];
 
 export const OWNERSHIP_PROOF_TYPES = ["LD_TAX_RECEIPT", "MUTATION_PAPER", "BDS_KHATIAN"] as const;
 export type OwnershipProofType = (typeof OWNERSHIP_PROOF_TYPES)[number];

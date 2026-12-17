@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MEMBER_TYPES, MEMBER_UI_STATUSES, OWNERSHIP_PROOF_TYPES, PAYMENT_METHODS, isValidNid } from "@/lib/shared/membership";
+import { MEMBER_TYPES, MEMBER_UI_STATUSES, OWNERSHIP_PROOF_TYPES, PAYMENT_METHODS, isValidNid, normalizePnsId, type MemberDocumentKind } from "@/lib/shared/membership";
 
 const trimmed = z.string().trim();
 const optionalTrimmed = trimmed.transform(v => (v === "" ? null : v)).nullish();
@@ -40,7 +40,9 @@ export const registerMemberSchema = z
     if (v.membershipType !== "ASSOCIATE") return;
     if (!v.relationToOwner) ctx.addIssue({ code: "custom", path: ["relationToOwner"], message: "Relation with the plot owner is required" });
     if (!v.ownerPnsId) ctx.addIssue({ code: "custom", path: ["ownerPnsId"], message: "PNS ID of the plot owner is required" });
-  });
+    else if (!normalizePnsId(v.ownerPnsId)) ctx.addIssue({ code: "custom", path: ["ownerPnsId"], message: "Enter the plot owner's PNS ID, e.g. P00012" });
+  })
+  .transform(v => ({ ...v, ownerPnsId: v.membershipType === "ASSOCIATE" ? normalizePnsId(v.ownerPnsId) : null }));
 export type RegisterMemberInput = z.infer<typeof registerMemberSchema>;
 
 export const memberLoginSchema = z.object({
@@ -107,6 +109,9 @@ export const passwordLinkSchema = z.object({
   sendEmail: z.boolean().default(false),
 });
 export type PasswordLinkInput = z.infer<typeof passwordLinkSchema>;
+
+/** Which document a staff upload replaces. */
+export const memberDocumentSchema = z.object({ kind: z.enum(["photo", "proof", "nid"] as const satisfies readonly MemberDocumentKind[]) });
 
 /** Public application lookup: the reference number plus the phone number used on the form. */
 export const trackApplicationSchema = z.object({

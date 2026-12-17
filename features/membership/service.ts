@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma, User } from "@/lib/generated/prisma";
 import { BCRYPT_ROUNDS } from "@/lib/config/constants";
 import { ApiError } from "@/lib/server/http/errors";
-import { MEMBERSHIP_FEE_DEFAULT, formatApplicationRef, formatPnsId, memberStatusFromUi } from "@/lib/shared/membership";
+import { GENERAL_PNS_ID, MEMBERSHIP_FEE_DEFAULT, formatApplicationRef, formatPnsId, memberStatusFromUi, normalizePnsId, MEMBER_DOCUMENTS, type MemberDocumentKind } from "@/lib/shared/membership";
 import type { MembershipStats } from "@/types/api";
 import type {
   ImportMemberRow,
@@ -18,6 +18,7 @@ import type {
 export type RegistrationFiles = {
   ownershipProofFile: string | null;
   ownerPhoto: string | null;
+  nidFile: string | null;
 };
 
 /** `membershipFee` is decided by the caller from site settings, never by the client. */
@@ -48,6 +49,7 @@ export async function registerMember(
       permanentAddress: input.permanentAddress,
       email: input.email,
       ownerPhoto: files.ownerPhoto,
+      nidFile: files.nidFile,
       password,
       // Paid online through the gateway after submission; manual payment is no longer accepted.
       paymentMethod: "ONLINE",
@@ -95,17 +97,35 @@ export async function updateMemberStatus(id: number, uiStatus: string): Promise<
   if (!status) throw ApiError.badRequest("Invalid status");
   const user = await getMemberById(id);
   // Approval gives a PNS ID to members who don't have one (imported members keep theirs).
-  const pnsId = status === "APPROVED" && !user.pnsId ? await nextFreePnsId(id) : undefined;
-  return prisma.user.update({ where: { id }, data: { status, ...(pnsId ? { pnsId } : {}) } });
+  if (status !== "APPROVED" || user.pnsId) return prisma.user.update({ where: { id }, data: { status } });
+  for (let attempt = 0; ; attempt++) {
+    const pnsId = await nextPnsId(user);
+    try {
+      return await prisma.user.update({ where: { id }, data: { status, pnsId } });
+    } catch (err) {
+      // Someone else was approved at the same moment and took this number: take the next one.
+      const taken = typeof err === "object" && err !== null && "code" in err && err.code === "P2002";
+      if (!taken || attempt >= 4) throw err;
+    }
+  }
 }
 
-/** PNS-<id>, or the next free number if an imported member already uses it. */
-async function nextFreePnsId(id: number): Promise<string> {
-  for (let n = id; n < id + 1000; n++) {
-    const candidate = formatPnsId(n);
-    if (!(await prisma.user.findUnique({ where: { pnsId: candidate }, select: { id: true } }))) return candidate;
+/**
+ * The next free PNS ID. General: one more than the highest P-number in use.
+ * Associate: the plot owner's ID plus the first free number (P00042-1, -2…).
+ */
+async function nextPnsId(user: User): Promise<string> {
+  if (user.membershipType === "ASSOCIATE") {
+    const owner = normalizePnsId(user.ownerPnsId);
+    if (!owner) throw ApiError.badRequest(`The plot owner's PNS ID ("${user.ownerPnsId || "empty"}") is not valid, so a PNS ID can't be given.`);
+    const used = new Set(
+      (await prisma.user.findMany({ where: { pnsId: { startsWith: `${owner}-` } }, select: { pnsId: true } })).map(u => u.pnsId)
+    );
+    for (let n = 1; ; n++) if (!used.has(`${owner}-${n}`)) return `${owner}-${n}`;
   }
-  throw ApiError.conflict("Could not assign a PNS ID; please set one manually.");
+  const rows = await prisma.user.findMany({ where: { pnsId: { startsWith: "P" } }, select: { pnsId: true } });
+  const highest = rows.reduce((max, r) => Math.max(max, Number(r.pnsId?.match(GENERAL_PNS_ID)?.[1] ?? 0)), 0);
+  return formatPnsId(highest + 1);
 }
 
 export async function updateMemberPhoto(id: number, ownerPhoto: string): Promise<User> {
@@ -196,6 +216,12 @@ export async function importMembers(rows: ImportMemberRow[]): Promise<ImportResu
 }
 
 const lastTenDigits = (v: string) => v.replace(/\D/g, "").slice(-10);
+
+/** Staff: put a member's photo, ownership proof or NID on file (replaces the old one). */
+export async function setMemberDocument(id: number, kind: MemberDocumentKind, url: string): Promise<User> {
+  await getMemberById(id);
+  return prisma.user.update({ where: { id }, data: { [MEMBER_DOCUMENTS[kind].field]: url } });
+}
 
 /**
  * Public "track my application": the reference number and the phone number on

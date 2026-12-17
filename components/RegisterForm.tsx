@@ -43,7 +43,7 @@ import ImageIcon from "@mui/icons-material/Image";
 import axios from "axios";
 import ContentCopyRounded from "@mui/icons-material/ContentCopyRounded";
 import ApplicationReview, { FileThumb, type ReviewSection } from "@/components/register/ApplicationReview";
-import { MEMBER_TYPE_LABELS, OWNER_RELATIONS, isValidNid, type MemberType } from "@/lib/shared/membership";
+import { MEMBER_TYPE_LABELS, OWNER_RELATIONS, isValidNid, normalizePnsId, type MemberType } from "@/lib/shared/membership";
 import { shrinkImage, tooBigMessage } from "@/components/register/shrink";
 import { DEFAULT_SITE_SETTINGS, visibleHomeSections, type SiteSettings } from "@/lib/shared/settings";
 import PublicHeader from "@/components/PublicHeader";
@@ -77,6 +77,7 @@ type FormState = {
   permanentAddress: string;
   email: string;
   ownerPhoto: File | null;
+  nidFile: File | null;
 
   // 🔑 New field
   password: string;
@@ -103,6 +104,7 @@ const initialState: FormState = {
   permanentAddress: "",
   email: "",
   ownerPhoto: null,
+  nidFile: null,
   password: "",
   agreeDataUse: false,
 };
@@ -202,6 +204,7 @@ const LABELS: Record<Key, string> = {
   permanentAddress: "Permanent address",
   email: "Email address",
   ownerPhoto: "Owner photo",
+  nidFile: "NID photo",
   agreeDataUse: "Consent to data use",
   password: "Password",
 };
@@ -212,6 +215,12 @@ function validateField(key: Key, v: FormState): string | undefined {
     case "relationToOwner":
     case "ownerPnsId":
       if (v.membershipType === "ASSOCIATE" && !nonEmpty(v[key])) return `${LABELS[key]} is required`;
+      if (key === "ownerPnsId" && v.membershipType === "ASSOCIATE" && !normalizePnsId(v.ownerPnsId)) return "Enter it like P00012";
+      return;
+    case "nidFile":
+      if (!v.nidFile) return "A photo of the NID card is required";
+      if (!validateSize(v.nidFile)) return "NID photo must be within 10MB";
+      if (!isImage(v.nidFile) && !isPdf(v.nidFile)) return "NID must be an image or PDF file";
       return;
     case "sectorNumber":
       if (!nonEmpty(v.sectorNumber)) return "Sector number is required";
@@ -293,6 +302,7 @@ const ALL_KEYS: Key[] = [
   "permanentAddress",
   "email",
   "ownerPhoto",
+  "nidFile",
   "agreeDataUse",
   "password",
 ];
@@ -315,7 +325,7 @@ export default function PnsMembershipForm({
   /** Admin-editable site settings (fees, payment details), loaded server-side. */
   settings?: SiteSettings;
 }) {
-  // 🧾 Fees come from the database (dashboard → Site settings → Payment). Paid online after submitting.
+  // 🧾 Fees come from the database (dashboard → Site settings → Payment).
   const FEES = { GENERAL: settings.payment.feeBkash, ASSOCIATE: settings.payment.feeBkashAssociate } as const;
   const SITE_NAME = settings.site.name;
   const registrationOpen = settings.registration.open && paymentReady;
@@ -383,7 +393,7 @@ export default function PnsMembershipForm({
     fd.append("membershipType", data.membershipType);
     if (data.membershipType === "ASSOCIATE") {
       fd.append("relationToOwner", data.relationToOwner.trim());
-      fd.append("ownerPnsId", data.ownerPnsId.trim());
+      fd.append("ownerPnsId", normalizePnsId(data.ownerPnsId) ?? data.ownerPnsId.trim());
     }
 
     // Simple fields
@@ -405,6 +415,7 @@ export default function PnsMembershipForm({
     if (data.ownershipProofFile)
       fd.append("ownershipProofFile", data.ownershipProofFile);
     if (data.ownerPhoto) fd.append("ownerPhoto", data.ownerPhoto);
+    if (data.nidFile) fd.append("nidFile", data.nidFile);
 
     // Extras (the fee itself is decided server-side from site settings)
     fd.append("agreeDataUse", String(data.agreeDataUse));
@@ -447,14 +458,14 @@ export default function PnsMembershipForm({
     try {
       setSubmitting(true);
       // Photos are made smaller first: the host refuses requests over about 4.5 MB.
-      const [ownershipProofFile, ownerPhoto] = await Promise.all([v.ownershipProofFile, v.ownerPhoto].map(f => (f ? shrinkImage(f) : null)));
-      const tooBig = tooBigMessage([ownershipProofFile, ownerPhoto]);
+      const [ownershipProofFile, ownerPhoto, nidFile] = await Promise.all([v.ownershipProofFile, v.ownerPhoto, v.nidFile].map(f => (f ? shrinkImage(f) : null)));
+      const tooBig = tooBigMessage([ownershipProofFile, ownerPhoto, nidFile]);
       if (tooBig) {
         setReviewOpen(false);
         setToast({ open: true, msg: tooBig, sev: "error" });
         return;
       }
-      const formData = toFormData({ ...v, ownershipProofFile, ownerPhoto });
+      const formData = toFormData({ ...v, ownershipProofFile, ownerPhoto, nidFile });
 
       const res = await axios.post("/api/auth/register", formData, {
         timeout: 60_000,
@@ -783,7 +794,7 @@ export default function PnsMembershipForm({
                         required
                         fullWidth
                         label="PNS ID of the plot owner"
-                        placeholder="e.g. PNS-00042"
+                        placeholder="e.g. P00042"
                         value={v.ownerPnsId}
                         onChange={e => setField("ownerPnsId", e.target.value)}
                         onBlur={() => markTouched("ownerPnsId")}
@@ -1071,6 +1082,16 @@ export default function PnsMembershipForm({
                       errorText={showErr("ownerPhoto")}
                     />
                   </Col>
+                  <Col>
+                    <FilePicker
+                      required
+                      label="Upload NID card photo (JPG/PNG/PDF)"
+                      file={v.nidFile}
+                      onChange={f => setField("nidFile", f)}
+                      helper={"Front side of the NID, clear and readable."}
+                      errorText={showErr("nidFile")}
+                    />
+                  </Col>
                 </Row>
               </CardContent>
             </Box>
@@ -1174,6 +1195,7 @@ export default function PnsMembershipForm({
             files={[
               { label: "Ownership proof", file: v.ownershipProofFile },
               { label: isAssociate ? "Applicant's photo" : "Owner's photo", file: v.ownerPhoto },
+              { label: "NID", file: v.nidFile },
             ]}
           />
 

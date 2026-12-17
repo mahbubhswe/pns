@@ -92,6 +92,8 @@ model User {
   permanentAddress String
   email            String  @unique
   ownerPhoto       String? // store file path/URL
+  /// Photo or scan of the National ID card.
+  nidFile          String?
 
   // ✅ New field (store hashed password)
   password String

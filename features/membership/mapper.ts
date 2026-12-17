@@ -27,6 +27,7 @@ export function toMemberDto(user: User): MemberDto {
     permanentAddress: user.permanentAddress,
     email: user.email,
     ownerPhoto: user.ownerPhoto ?? null,
+    nidFile: user.nidFile ?? null,
     paymentMethod: user.paymentMethod,
     bkashTransactionId: user.bkashTransactionId ?? null,
     bkashAccountNumber: user.bkashAccountNumber ?? null,

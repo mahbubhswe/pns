@@ -443,19 +443,25 @@ function escapeHtml(value: string): string {
 
 /**
  * Everything one member has paid: the membership fee, then each payment made
- * on a payment page while logged in. Newest first. Abandoned page payments
- * (never paid) are left out.
+ * on a payment page while logged in. Newest first. A page the member started
+ * to pay for but never finished appears once, as unpaid, so they can pay it.
  */
 export async function listMemberPayments(memberId: number): Promise<MemberPaymentsResponse> {
   const user = await prisma.user.findUnique({ where: { id: memberId } });
   if (!user) throw ApiError.notFound("Member not found.");
-  const rows = await withCardTokens(
-    await prisma.pagePayment.findMany({
-      where: { memberId, status: "PAID" },
-      include: { page: { select: { title: true, cardTemplateId: true } } },
-      orderBy: { createdAt: "desc" },
-    })
-  );
+  const all = await prisma.pagePayment.findMany({
+    where: { memberId },
+    include: { page: { select: { title: true, slug: true, cardTemplateId: true, eventDate: true, venue: true } } },
+    orderBy: { createdAt: "desc" },
+  });
+  const paid = await withCardTokens(all.filter(x => x.status === "PAID"));
+  const settled = new Set(paid.map(x => x.pageId));
+  const open = all.filter(x => {
+    if (settled.has(x.pageId)) return false;
+    settled.add(x.pageId);
+    return true;
+  });
+  const rows = [...paid, ...open];
 
   const payments: MemberPaymentDto[] = rows.map(x => ({
     key: `page-${x.id}`,
@@ -472,6 +478,8 @@ export async function listMemberPayments(memberId: number): Promise<MemberPaymen
     tranId: x.tranId ?? null,
     date: (x.paidAt ?? x.createdAt).toISOString(),
     cardUrl: cardUrlFor(x, Boolean(x.page.cardTemplateId)),
+    event: x.page.cardTemplateId ? { date: x.page.eventDate?.toISOString() ?? null, venue: x.page.venue } : null,
+    payUrl: x.status === "PAID" ? null : `/pay/${x.page.slug}`,
   }));
   payments.push({
     key: "membership",
@@ -485,6 +493,8 @@ export async function listMemberPayments(memberId: number): Promise<MemberPaymen
     tranId: user.paymentTranId ?? user.bkashTransactionId ?? user.bankAccountNumberFrom ?? null,
     date: (user.paidAt ?? user.createdAt).toISOString(),
     cardUrl: null,
+    event: null,
+    payUrl: null,
   });
   payments.sort((a, b) => b.date.localeCompare(a.date));
   return { payments, totalPaid: payments.reduce((sum, p) => sum + (p.status === "PAID" ? p.amount : 0), 0) };

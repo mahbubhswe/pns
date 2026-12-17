@@ -35,13 +35,14 @@ import KeyRounded from "@mui/icons-material/KeyRounded";
 import MoreHorizRounded from "@mui/icons-material/MoreHorizRounded";
 import PageGate from "@/components/dashboard/PageGate";
 import { PageHeader, StatusChip } from "@/components/dashboard/ui";
-import { apiDelete, apiPatch, apiPost, errorMessage, getJSON } from "@/lib/api";
+import { apiDelete, apiPatch, apiPost, apiPostForm, errorMessage, getJSON } from "@/lib/api";
+import { shrinkImage } from "@/components/register/shrink";
 import { useAdmin } from "@/lib/useAdmin";
 import { loginAsMember } from "@/lib/impersonate";
 import { formatDate, initials, money, photoSrc } from "@/lib/format";
 import PaymentHistory from "@/components/payment/PaymentHistory";
 import type { MemberDto as Member, MemberPaymentsResponse, MemberResponse, PasswordLinkResponse, VouchersResponse } from "@/types/api";
-import { PAYMENT_STATUS_LABELS, type MemberUiStatus } from "@/lib/shared/membership";
+import { PAYMENT_STATUS_LABELS, type MemberDocumentKind, type MemberUiStatus } from "@/lib/shared/membership";
 
 const PROOF: Record<string, string> = {
   LD_TAX_RECEIPT: "LD tax receipt",
@@ -93,6 +94,24 @@ export default function MemberDetailPage() {
       Swal.fire({ icon: "success", title: "Status updated", timer: 1200, showConfirmButton: false });
     } catch (e) {
       Swal.fire({ icon: "error", title: "Failed", text: errorMessage(e, "Could not update status") });
+    }
+  }
+
+  const [uploading, setUploading] = React.useState<MemberDocumentKind | null>(null);
+  /** Put a document on file for this member (photos are made smaller first). */
+  async function uploadDoc(kind: MemberDocumentKind, file: File) {
+    if (!p) return;
+    setUploading(kind);
+    try {
+      const fd = new FormData();
+      fd.append("kind", kind);
+      fd.append("file", await shrinkImage(file));
+      await apiPostForm(`/api/memberships/${p.id}/documents`, fd);
+      await mutate();
+    } catch (e) {
+      Swal.fire({ icon: "error", title: "Upload failed", text: errorMessage(e, "Could not upload the file") });
+    } finally {
+      setUploading(null);
     }
   }
 
@@ -367,7 +386,22 @@ export default function MemberDetailPage() {
 
             {tab === "documents" && (
               <Group>
-                <DocRow label={PROOF[p.ownershipProofType] || "Ownership proof"} url={p.ownershipProofFile} />
+                {(
+                  [
+                    ["photo", "Photo", p.ownerPhoto],
+                    ["proof", PROOF[p.ownershipProofType] || "Ownership proof", p.ownershipProofFile],
+                    ["nid", "NID card", p.nidFile],
+                  ] as Array<[MemberDocumentKind, string, string | null]>
+                ).map(([kind, label, url]) => (
+                  <DocRow
+                    key={kind}
+                    label={label}
+                    url={url}
+                    busy={uploading === kind}
+                    accept={kind === "photo" ? "image/*" : "image/*,application/pdf"}
+                    onUpload={can("members.manage") ? f => uploadDoc(kind, f) : undefined}
+                  />
+                ))}
                 {/* Receipts existed only for manual payments. */}
                 {(p.paymentReceipt || p.paymentMethod !== "ONLINE") && <DocRow label="Payment receipt" url={p.paymentReceipt} />}
               </Group>
@@ -432,7 +466,19 @@ function Field({ label, mono, children }: { label: string; mono?: boolean; child
   );
 }
 
-function DocRow({ label, url }: { label: string; url?: string | null }) {
+function DocRow({
+  label,
+  url,
+  onUpload,
+  busy,
+  accept = "image/*,application/pdf",
+}: {
+  label: string;
+  url?: string | null;
+  onUpload?: (file: File) => void;
+  busy?: boolean;
+  accept?: string;
+}) {
   const isImage = url && /\.(png|jpe?g|webp|gif)(\?|$)/i.test(url);
   return (
     <Stack direction="row" spacing={1.5} alignItems="center">
@@ -455,6 +501,21 @@ function DocRow({ label, url }: { label: string; url?: string | null }) {
         <Typography variant="body2" color="text.secondary">
           Not uploaded
         </Typography>
+      )}
+      {onUpload && (
+        <Button size="small" variant="outlined" component="label" disabled={busy} sx={{ flexShrink: 0 }}>
+          {busy ? <CircularProgress size={16} /> : url ? "Replace" : "Upload"}
+          <input
+            hidden
+            type="file"
+            accept={accept}
+            onChange={e => {
+              const f = e.target.files?.[0];
+              e.currentTarget.value = "";
+              if (f) onUpload(f);
+            }}
+          />
+        </Button>
       )}
     </Stack>
   );

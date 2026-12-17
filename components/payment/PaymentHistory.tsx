@@ -6,11 +6,23 @@ import React from "react";
 import { Box, Button, Chip, Skeleton, Stack, Typography } from "@mui/material";
 import { formatDate, money } from "@/lib/format";
 import { PAYMENT_STATUS_LABELS } from "@/lib/shared/membership";
-import type { MemberPaymentsResponse } from "@/types/api";
+import type { MemberPaymentDto, MemberPaymentsResponse } from "@/types/api";
 
 const COLOR = { PAID: "success", UNPAID: "warning", FAILED: "error" } as const;
 
-export default function PaymentHistory({ data }: { data?: MemberPaymentsResponse }) {
+export default function PaymentHistory({
+  data,
+  cards = true,
+  onPay,
+  paying,
+}: {
+  data?: MemberPaymentsResponse;
+  cards?: boolean;
+  /** Shows a Pay button on every line that is not paid yet. */
+  onPay?: (payment: MemberPaymentDto) => void;
+  /** Key of the line whose payment is being started. */
+  paying?: string | null;
+}) {
   if (!data) return <Skeleton variant="rounded" height={56} />;
   return (
     <Box>
@@ -30,9 +42,14 @@ export default function PaymentHistory({ data }: { data?: MemberPaymentsResponse
               {[formatDate(p.date), p.detail, p.channel, p.tranId || p.ref].filter(Boolean).join(" · ")}
             </Typography>
           </Box>
-          {p.cardUrl && (
+          {cards && p.cardUrl && (
             <Button size="small" variant="outlined" component="a" href={p.cardUrl} target="_blank" rel="noreferrer" sx={{ flexShrink: 0 }}>
               Card
+            </Button>
+          )}
+          {onPay && p.status !== "PAID" && (
+            <Button size="small" variant="contained" onClick={() => onPay(p)} disabled={paying === p.key} sx={{ flexShrink: 0 }}>
+              Pay
             </Button>
           )}
           <Chip size="small" variant="outlined" color={COLOR[p.status]} label={PAYMENT_STATUS_LABELS[p.status]} />

@@ -42,7 +42,7 @@ export type MemberDto = {
   ownerPnsId: string | null;
   /** Reference given on submission, e.g. APP-2026-00042. */
   applicationRef: string | null;
-  /** Membership ID, e.g. PNS-00042 (imported or assigned on approval). */
+  /** Membership ID: P00042 (General) or P00042-1 (Associate); imported or given on approval. */
   pnsId: string | null;
   sectorNumber: string;
   roadNumber: string;
@@ -58,6 +58,8 @@ export type MemberDto = {
   permanentAddress: string;
   email: string;
   ownerPhoto: string | null;
+  /** Photo or scan of the National ID card. */
+  nidFile: string | null;
   paymentMethod: PaymentMethod;
   bkashTransactionId: string | null;
   bkashAccountNumber: string | null;
@@ -562,6 +564,10 @@ export type MemberPaymentDto = {
   date: string;
   /** Where the entry card for this payment can be opened; null = no card. */
   cardUrl: string | null;
+  /** Set when the payment was for an event (a page that gives a card). */
+  event: { date: string | null; venue: string } | null;
+  /** For a payment-page payment that is not paid yet: the page to pay it on. */
+  payUrl: string | null;
 };
 export type MemberPaymentsResponse = { payments: MemberPaymentDto[]; totalPaid: number };
 

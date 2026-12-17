@@ -10,28 +10,28 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
+  Skeleton,
   Slider,
   Button,
-  Card,
-  CardContent,
-  CardHeader,
   Chip,
   CircularProgress,
   Container,
-  Divider,
   Link as MLink,
   Stack,
+  Tab,
+  Tabs,
   Typography,
 } from "@mui/material";
+import type { SxProps, Theme } from "@mui/material";
 import Link from "next/link";
 import PublicHeader from "@/components/PublicHeader";
 import type { HomeSection, SiteSettings } from "@/lib/shared/settings";
 import { SceneStage } from "@/components/AuthShell";
 import { apiGet, apiPost, apiPostForm, errorMessage, isApiClientError } from "@/lib/api";
 import PaymentHistory from "@/components/payment/PaymentHistory";
-import type { MemberPaymentsResponse, ProfileResponse, PublicPostDto, UploadResponse } from "@/types/api";
+import type { MemberPaymentDto, MemberPaymentsResponse, ProfileResponse, StartPaymentResponse, PublicPostDto, UploadResponse } from "@/types/api";
 import NewsCard from "@/components/news/NewsCard";
-import { photoSrc } from "@/lib/format";
+import { formatDate, formatDateTime, photoSrc } from "@/lib/format";
 
 // `statusCode` is the DB enum (APPROVED | PENDING | REJECTED)
 const STATUS_LABEL: Record<string, string> = { APPROVED: "Approved", PENDING: "Pending review", REJECTED: "Not approved" };
@@ -43,6 +43,26 @@ export default function Profile({
 }: { site?: SiteSettings["site"]; sections?: HomeSection[]; notices?: PublicPostDto[] } = {}) {
   const { data, error, isLoading, mutate } = useSWR<ProfileResponse>("/api/profile", apiGet);
   const { data: payments } = useSWR<MemberPaymentsResponse>(data?.profile ? "/api/profile/payments" : null, apiGet);
+  const [tab, setTab] = useState<"events" | "payments" | "details">("events");
+  const [paying, setPaying] = useState<string | null>(null);
+  const [payError, setPayError] = useState("");
+
+  /** Pay something that is still unpaid: a payment page, or the membership fee. */
+  async function onPay(x: MemberPaymentDto) {
+    if (x.payUrl) return window.location.assign(x.payUrl);
+    const me = data?.profile;
+    if (!me) return;
+    setPaying(x.key);
+    setPayError("");
+    try {
+      const res = await apiPost<StartPaymentResponse>("/api/payments/start", { ref: me.applicationRef, phone: me.contactNumber });
+      window.location.assign(res.paymentUrl);
+    } catch (err) {
+      setPayError(errorMessage(err, "Could not start the payment"));
+      setPaying(null);
+    }
+  }
+
   async function onLogout() {
     try {
       await apiPost("/api/auth/logout");
@@ -90,6 +110,7 @@ export default function Profile({
   }
 
   const p = data?.profile;
+  const events = payments?.payments.filter(x => x.kind === "page" && x.status === "PAID");
   if (!p)
     return (
       <Container maxWidth="sm" sx={{ py: 6 }}>
@@ -113,197 +134,200 @@ export default function Profile({
           Staff view: {data.impersonatedBy.name} is logged in as <b>{p.ownerNameEnglish}</b>. View only, ends after 1 hour.
         </Alert>
       )}
-      {/* Hero with a living neighbourhood scene */}
-      <Box sx={{ position: "relative", overflow: "hidden", minHeight: { xs: 240, md: 300 }, display: "flex", alignItems: "flex-end", color: "#fff", bgcolor: "#0B1A14" }}>
+      {/* Who you are, over the neighbourhood scene */}
+      <Box sx={{ position: "relative", overflow: "hidden", minHeight: { xs: 230, md: 270 }, display: "flex", alignItems: "flex-end", color: "#fff", bgcolor: "#0B1A14" }}>
         <Box sx={{ position: "absolute", inset: 0 }}>
           <SceneStage index={7} />
         </Box>
-        <Box sx={{ position: "absolute", inset: 0, background: "linear-gradient(90deg, rgba(8,20,16,.85) 0%, rgba(8,20,16,.45) 60%, rgba(8,20,16,.1) 100%)" }} />
-        <Container maxWidth="lg" sx={{ position: "relative", py: { xs: 4, md: 5 } }}>
-          <Typography variant="overline" sx={{ color: "#F4A62A" }}>
-            Member profile
-          </Typography>
-          <Typography variant="h3" sx={{ fontSize: { xs: 28, md: 40 } }}>
-            Hello, {String(p.ownerNameEnglish || "neighbour").split(" ")[0]}
-          </Typography>
-          <Typography sx={{ opacity: 0.9, mt: 0.5 }}>Update your photo and review your registration details below.</Typography>
-        </Container>
-      </Box>
-
-      <Container maxWidth="lg" sx={{ pt: 2, pb: { xs: 4, md: 6 } }}>
-        <Stack spacing={3}>
-          <Card>
-          <CardHeader
-            avatar={
-              photoSrc(p.ownerPhoto) ? (
-                <Avatar src={photoSrc(p.ownerPhoto)} sx={{ width: 56, height: 56 }} />
-              ) : (
-                <Avatar sx={{ width: 56, height: 56 }}>
-                  {p.ownerNameEnglish?.[0]?.toUpperCase() ||
-                    p.email?.[0]?.toUpperCase()}
-                </Avatar>
-              )
-            }
-            title={p.ownerNameEnglish || "Your Profile"}
-            subheader={p.email}
-            action={
-              <Stack
-                direction={{ xs: "column", sm: "row" }}
-                spacing={1}
-                useFlexGap
-                sx={{
-                  alignItems: { xs: "stretch", sm: "center" },
-                  flexWrap: { xs: "nowrap", sm: "wrap" },
-                  minWidth: 0,
-                  width: { xs: "100%", sm: "auto" },
-                }}
-              >
+        <Box sx={{ position: "absolute", inset: 0, background: "linear-gradient(0deg, rgba(8,20,16,.88) 0%, rgba(8,20,16,.45) 55%, rgba(8,20,16,.15) 100%)" }} />
+        <Container maxWidth="lg" sx={{ position: "relative", py: { xs: 3, md: 4 } }}>
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={{ xs: 2, sm: 2.5 }} alignItems={{ xs: "flex-start", sm: "center" }}>
+            <Avatar
+              src={photoSrc(p.ownerPhoto) || undefined}
+              sx={{ width: { xs: 76, md: 96 }, height: { xs: 76, md: 96 }, fontSize: 36, border: "3px solid rgba(255,255,255,.9)" }}
+            >
+              {p.ownerNameEnglish?.[0]?.toUpperCase() || p.email?.[0]?.toUpperCase()}
+            </Avatar>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Typography variant="h4" sx={{ fontSize: { xs: 24, md: 32 }, fontWeight: 800, lineHeight: 1.2, overflowWrap: "anywhere" }}>
+                {p.ownerNameEnglish || "Your profile"}
+              </Typography>
+              <Stack direction="row" spacing={1} alignItems="center" useFlexGap sx={{ mt: 0.75, flexWrap: "wrap" }}>
                 <Chip
                   size="small"
                   label={STATUS_LABEL[p.statusCode] || p.statusCode}
                   color={p.statusCode === "APPROVED" ? "success" : p.statusCode === "REJECTED" ? "default" : "warning"}
+                  sx={p.statusCode === "REJECTED" ? { bgcolor: "rgba(255,255,255,.2)", color: "#fff" } : undefined}
                 />
-                <ChangePhoto mutate={mutate} />
-                <Button size="small" variant="outlined" onClick={onLogout}>
-                  Logout
-                </Button>
+                <Typography variant="body2" sx={{ opacity: 0.9 }}>
+                  {[p.pnsId, p.membershipType === "ASSOCIATE" ? "Associate member" : "General member"].filter(Boolean).join(" · ")}
+                </Typography>
               </Stack>
-            }
-          />
-          <CardContent>
-            <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
-              <Box sx={{ flex: 1, minWidth: 0 }}>
-                <Section title="Membership">
-                  <KV label="Type" value={p.membershipType === "ASSOCIATE" ? "Associate" : "General"} />
-                  <KV label="PNS ID" value={p.pnsId || "Given after approval"} />
-                  <KV label="Reference no." value={p.applicationRef || "—"} />
-                  {p.membershipType === "ASSOCIATE" && <KV label="Relation" value={`${p.relationToOwner || "—"} of ${p.ownerPnsId || "—"}`} />}
-                </Section>
-                <Section title="Plot Information">
-                  <KV label="Sector" value={p.sectorNumber} />
-                  <KV label="Road" value={p.roadNumber} />
-                  <KV label="Plot" value={p.plotNumber} />
-                  <KV label="Size" value={p.plotSize} />
-                </Section>
-              </Box>
-              <Box sx={{ flex: 1, minWidth: 0 }}>
-                <Section title="Ownership Proof">
-                  <KV label="Type" value={p.ownershipProofType} />
-                  <KV
-                    label="Document"
-                    value={
-                      p.ownershipProofFile ? (
-                        <MLink
-                          component={Link}
-                          href={p.ownershipProofFile}
-                          target="_blank"
-                        >
-                          View file
-                        </MLink>
-                      ) : (
-                        "—"
-                      )
-                    }
-                  />
-                </Section>
-              </Box>
-            </Stack>
-
-            <Divider sx={{ my: 2 }} />
-
-            <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
-              <Box sx={{ flex: 1, minWidth: 0 }}>
-                <Section title="Owner Information">
-                  <KV label="Name (English)" value={p.ownerNameEnglish} />
-                  <KV label="Name (Bangla)" value={p.ownerNameBangla} />
-                  <KV label="Contact" value={p.contactNumber} />
-                  <KV label="NID" value={p.nidNumber} />
-                  <KV label="Present Address" value={p.presentAddress} />
-                  <KV label="Permanent Address" value={p.permanentAddress} />
-                </Section>
-              </Box>
-              <Box sx={{ flex: 1, minWidth: 0 }}>
-                <Section title="Payments">
-                  <PaymentHistory data={payments} />
-                </Section>
-              </Box>
-            </Stack>
-
-            <Divider sx={{ my: 2 }} />
-
-            <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
-              <Box sx={{ flex: 1, minWidth: 0 }}>
-                <Section title="Meta">
-                  <KV
-                    label="Agree to Data Use"
-                    value={p.agreeDataUse ? "Yes" : "No"}
-                  />
-                  <KV
-                    label="Created"
-                    value={new Date(p.createdAt).toLocaleString()}
-                  />
-                  <KV
-                    label="Updated"
-                    value={new Date(p.updatedAt).toLocaleString()}
-                  />
-                </Section>
-              </Box>
-            </Stack>
-          </CardContent>
-        </Card>
-
-        {notices.length > 0 && (
-          <Box>
-            <Stack direction="row" alignItems="baseline" justifyContent="space-between" sx={{ mb: 1.5 }}>
-              <Typography variant="h5" sx={{ fontWeight: 800 }}>
-                Member notices
-              </Typography>
-              <Button component={Link} href="/news" size="small">
-                All news
+            </Box>
+            <Stack direction="row" spacing={1}>
+              <ChangePhoto mutate={mutate} sx={HERO_BUTTON} />
+              <Button size="small" variant="outlined" onClick={onLogout} sx={HERO_BUTTON}>
+                Log out
               </Button>
             </Stack>
-            <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr", md: "repeat(3, 1fr)" } }}>
-              {notices.map(n => (
-                <NewsCard key={n.id} post={n} />
-              ))}
-            </Box>
+          </Stack>
+        </Container>
+      </Box>
+
+      <Container maxWidth="lg" sx={{ py: { xs: 3, md: 4 } }}>
+        <Stack spacing={{ xs: 3, md: 4 }}>
+          <Box>
+            <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: "divider" }}>
+              <Tab value="events" label={events?.length ? `Events (${events.length})` : "Events"} />
+              <Tab value="payments" label="Payments" />
+              <Tab value="details" label="My details" />
+            </Tabs>
+
+            {tab === "events" && (
+              <Panel>
+                {!events ? (
+                  <Skeleton variant="rounded" height={56} />
+                ) : events.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary">
+                    You have not joined any event yet.
+                  </Typography>
+                ) : (
+                  events.map((e, i) => (
+                    <Stack key={e.key} direction="row" spacing={2} alignItems="center" sx={{ py: 1.25, ...(i > 0 && { borderTop: 1, borderColor: "divider" }) }}>
+                      <Box sx={{ flex: 1, minWidth: 0 }}>
+                        <Typography sx={{ fontWeight: 700, overflowWrap: "anywhere" }}>{e.title}</Typography>
+                        <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>
+                          {[e.event?.date ? formatDateTime(e.event.date) : null, e.event?.venue, e.detail].filter(Boolean).join(" · ")}
+                        </Typography>
+                      </Box>
+                      {e.cardUrl && (
+                        <Button variant="contained" size="small" component="a" href={e.cardUrl} target="_blank" rel="noreferrer" sx={{ flexShrink: 0 }}>
+                          Download card
+                        </Button>
+                      )}
+                    </Stack>
+                  ))
+                )}
+              </Panel>
+            )}
+
+            {tab === "payments" && (
+              <Panel>
+                {payError && (
+                  <Alert severity="error" sx={{ mb: 1.5 }}>
+                    {payError}
+                  </Alert>
+                )}
+                <PaymentHistory data={payments} cards={false} onPay={data?.impersonatedBy ? undefined : onPay} paying={paying} />
+              </Panel>
+            )}
+
+            {tab === "details" && (
+              <Panel>
+                <Box sx={{ display: "grid", gap: { xs: 2.5, md: 4 }, gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(3, minmax(0, 1fr))" } }}>
+                  <Group title="Membership">
+                    <KV label="PNS ID" value={p.pnsId || "Given after approval"} />
+                    <KV label="Reference no." value={p.applicationRef} />
+                    {p.membershipType === "ASSOCIATE" && <KV label="Relation" value={`${p.relationToOwner || "—"} of ${p.ownerPnsId || "—"}`} />}
+                    <KV label="Member since" value={formatDate(p.createdAt)} />
+                  </Group>
+                  <Group title="Plot">
+                    <KV label="Sector" value={p.sectorNumber} />
+                    <KV label="Road" value={p.roadNumber} />
+                    <KV label="Plot" value={p.plotNumber} />
+                    <KV label="Size" value={p.plotSize} />
+                    <KV
+                      label={p.ownershipProofType || "Document"}
+                      value={
+                        p.ownershipProofFile ? (
+                          <MLink component={Link} href={p.ownershipProofFile} target="_blank">
+                            View file
+                          </MLink>
+                        ) : null
+                      }
+                    />
+                  </Group>
+                  <Group title="Personal">
+                    <KV label="Name (Bangla)" value={p.ownerNameBangla} />
+                    <KV label="Phone" value={p.contactNumber} />
+                    <KV label="Email" value={p.email} />
+                    <KV label="NID" value={p.nidNumber} />
+                    <KV
+                      label="NID card"
+                      value={
+                        p.nidFile ? (
+                          <MLink component={Link} href={p.nidFile} target="_blank">
+                            View file
+                          </MLink>
+                        ) : null
+                      }
+                    />
+                    <KV label="Present address" value={p.presentAddress} />
+                    <KV label="Permanent address" value={p.permanentAddress} />
+                  </Group>
+                </Box>
+              </Panel>
+            )}
           </Box>
-        )}
+
+            {notices.length > 0 && (
+              <Box>
+                <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1.5 }}>
+                  <Typography variant="h6" sx={{ fontWeight: 800 }}>
+                    Member notices
+                  </Typography>
+                  <Button component={Link} href="/news" size="small">
+                    All news
+                  </Button>
+                </Stack>
+                <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr", md: "repeat(3, 1fr)" } }}>
+                  {notices.map(n => (
+                    <NewsCard key={n.id} post={n} />
+                  ))}
+                </Box>
+              </Box>
+            )}
         </Stack>
       </Container>
     </>
   );
 }
 
-function Section({
-  title,
-  children,
-}: {
-  title: string;
-  children: React.ReactNode;
-}) {
+const HERO_BUTTON = {
+  color: "#fff",
+  borderColor: "rgba(255,255,255,.55)",
+  "&:hover": { borderColor: "#fff", bgcolor: "rgba(255,255,255,.12)" },
+} as const;
+
+function Panel({ children }: { children: React.ReactNode }) {
+  return <Box sx={{ minWidth: 0, p: { xs: 2, md: 2.5 }, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>{children}</Box>;
+}
+
+function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <Box sx={{ mb: 1 }}>
-      <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>
+    <Box>
+      <Typography variant="overline" color="text.secondary" sx={{ display: "block", fontWeight: 700, lineHeight: 1.4, mb: 1 }}>
         {title}
       </Typography>
-      <Stack spacing={0.5}>{children}</Stack>
+      <Stack spacing={0.9}>{children}</Stack>
     </Box>
   );
 }
 
 function KV({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <Stack direction="row" spacing={1}>
-      <Typography variant="body2" color="text.secondary" sx={{ minWidth: 180 }}>
+    <Box sx={{ display: "grid", gridTemplateColumns: "minmax(96px, 38%) minmax(0, 1fr)", columnGap: 1.5 }}>
+      <Typography variant="body2" color="text.secondary">
         {label}
       </Typography>
-      <Typography variant="body2">{value ?? "—"}</Typography>
-    </Stack>
+      <Typography variant="body2" component="div" sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>
+        {value || "—"}
+      </Typography>
+    </Box>
   );
 }
 
-function ChangePhoto({ mutate }: { mutate: () => void }) {
+function ChangePhoto({ mutate, sx }: { mutate: () => void; sx?: SxProps<Theme> }) {
   const [open, setOpen] = useState(false);
   const [imgSrc, setImgSrc] = useState<string | null>(null);
   const [scale, setScale] = useState(1);
@@ -401,8 +425,8 @@ function ChangePhoto({ mutate }: { mutate: () => void }) {
   return (
     <>
       <input id="pick-photo" type="file" accept="image/*" hidden onChange={onPick} />
-      <Button size="small" variant="outlined" onClick={() => document.getElementById("pick-photo")?.click()}>
-        Change Photo
+      <Button size="small" variant="outlined" sx={sx} onClick={() => document.getElementById("pick-photo")?.click()}>
+        Change photo
       </Button>
 
       <Dialog open={open} onClose={() => setOpen(false)} maxWidth="xs" fullWidth>

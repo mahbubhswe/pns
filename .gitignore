@@ -49,3 +49,6 @@ next-env.d.ts
 
 # user-uploaded files (may contain private documents)
 /public/uploads/
+
+# Local database backups (personal data, never commit)
+backups/

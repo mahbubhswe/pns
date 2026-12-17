@@ -50,7 +50,10 @@ import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import PageGate from "@/components/dashboard/PageGate";
-import { errorMessage, getJSON, postJSON } from "@/lib/api";
+import { apiPostForm, errorMessage, getJSON, postJSON } from "@/lib/api";
+import { shrinkImage } from "@/components/register/shrink";
+import { MEMBER_DOCUMENTS, normalizePnsId, type MemberDocumentKind } from "@/lib/shared/membership";
+import PhotoLibraryRounded from "@mui/icons-material/PhotoLibraryRounded";
 import Swal from "sweetalert2";
 import { useXlsx } from "@/lib/useXlsx";
 import dayjs from "dayjs";
@@ -58,7 +61,7 @@ import type { ImportMembersResponse, MemberDto as Member, MembersListResponse as
 
 /** Columns of the member import template, in order. */
 const IMPORT_COLUMNS: Array<{ key: string; header: string; example: string; aliases: string[] }> = [
-  { key: "pnsId", header: "PNS ID", example: "PNS-00001", aliases: ["pnsid", "memberid", "membershipid", "id"] },
+  { key: "pnsId", header: "PNS ID", example: "P00001", aliases: ["pnsid", "memberid", "membershipid", "id"] },
   { key: "name", header: "Name", example: "Md. Abdur Rahman", aliases: ["name", "nameenglish", "ownername", "membername"] },
   { key: "nameBangla", header: "Name (Bangla)", example: "মো. আব্দুর রহমান", aliases: ["namebangla", "banglaname", "ownernamebangla"] },
   { key: "phone", header: "Phone", example: "01711000000", aliases: ["phone", "mobile", "contact", "contactnumber"] },
@@ -154,6 +157,20 @@ const PAGE = 40;
 const STATUS_COLOR: Record<Member["status"], string> = { pending: "#F4A62A", active: "#1E8E5A", inactive: "#D23B3B" };
 
 const isUnpaid = (m: Member) => m.paymentStatus !== "PAID";
+/**
+ * Reads "P00012-photo.jpg", "P00012 nid.pdf", "P00012-1_proof.png" → which member
+ * (by PNS ID) and which document. Null when the name doesn't say both.
+ */
+function parseDocName(name: string): { pnsId: string; kind: MemberDocumentKind } | null {
+  const m = name.replace(/\.[^.]+$/, "").match(/^\s*(P(?:NS)?-?\d{1,6})(-\d+)?[\s._-]*(photo|picture|pic|proof|ownership|khatian|mutation|nid)/i);
+  if (!m) return null;
+  const base = normalizePnsId(m[1]);
+  if (!base) return null;
+  const word = m[3].toLowerCase();
+  const kind: MemberDocumentKind = word === "nid" ? "nid" : /^(photo|picture|pic)$/.test(word) ? "photo" : "proof";
+  return { pnsId: `${base}${m[2] ?? ""}`, kind };
+}
+
 /** Imported rows store "NA" for unknown plot parts. */
 const plotOf = (m: Member) => {
   const part = (label: string, v: string) => (v && v !== "NA" ? `${label} ${v}` : "");
@@ -211,6 +228,70 @@ function MembershipView() {
   const { data, mutate, isLoading } = useSWR<MembersResp>(filterKey, getJSON);
   const { ready, parseFile } = useXlsx();
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const docsRef = useRef<HTMLInputElement | null>(null);
+
+  /** Many files at once, matched to members by the PNS ID at the start of each file name. */
+  const handleDocs = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (!files.length) return;
+    try {
+      const all = await getJSON<MembersResp>("/api/memberships");
+      // Keyed the same way file names are read, so old-style IDs (PNS-00005) match too.
+      const keyOf = (id: string) => {
+        const m = id.toUpperCase().replace(/\s+/g, "").match(/^(P(?:NS)?-?\d{1,6})(-\d+)?$/);
+        const base = m && normalizePnsId(m[1]);
+        return base ? `${base}${m[2] ?? ""}` : id.toUpperCase();
+      };
+      const byPns = new Map(all.members.filter(m => m.pnsId).map(m => [keyOf(String(m.pnsId)), m]));
+      const jobs: Array<{ file: File; member: Member; kind: MemberDocumentKind }> = [];
+      const problems: string[] = [];
+      for (const file of files) {
+        const parsed = parseDocName(file.name);
+        const member = parsed && byPns.get(parsed.pnsId);
+        if (!parsed) problems.push(`${file.name}: name should be like P00012-photo, P00012-proof or P00012-nid`);
+        else if (!member) problems.push(`${file.name}: no member with PNS ID ${parsed.pnsId}`);
+        else if (parsed.kind === "photo" && !file.type.startsWith("image/")) problems.push(`${file.name}: the photo must be an image`);
+        else jobs.push({ file, member, kind: parsed.kind });
+      }
+      const list = (items: string[]) =>
+        items.length ? `<ul style="text-align:left;max-height:180px;overflow:auto;font-size:14px">${items.slice(0, 60).map(x => `<li>${x.replace(/</g, "&lt;")}</li>`).join("")}</ul>` : "";
+      if (!jobs.length) {
+        Swal.fire({ icon: "warning", title: "Nothing to upload", html: list(problems) });
+        return;
+      }
+      const ok = await Swal.fire({
+        icon: "question",
+        title: `Upload ${jobs.length} file${jobs.length === 1 ? "" : "s"}?`,
+        html: `${problems.length ? `<p>${problems.length} will be left out:</p>${list(problems)}` : ""}<p>A file replaces that member's current document.</p>`,
+        showCancelButton: true,
+        confirmButtonText: "Upload",
+      });
+      if (!ok.isConfirmed) return;
+      Swal.fire({ title: "Uploading…", html: `0 / ${jobs.length}`, allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+      const failed: string[] = [];
+      for (const [i, job] of jobs.entries()) {
+        try {
+          const fd = new FormData();
+          fd.append("kind", job.kind);
+          fd.append("file", await shrinkImage(job.file));
+          await apiPostForm(`/api/memberships/${job.member.id}/documents`, fd);
+        } catch (err) {
+          failed.push(`${job.file.name}: ${errorMessage(err, "upload failed")}`);
+        }
+        const box = Swal.getHtmlContainer();
+        if (box) box.textContent = `${i + 1} / ${jobs.length}`;
+      }
+      await mutate();
+      Swal.fire({
+        icon: failed.length ? "warning" : "success",
+        title: `${jobs.length - failed.length} file${jobs.length - failed.length === 1 ? "" : "s"} uploaded`,
+        html: list([...failed, ...problems]),
+      });
+    } catch (err) {
+      Swal.fire({ icon: "error", title: "Upload failed", text: errorMessage(err, "Could not upload the documents.") });
+    }
+  };
 
   const statusParam = searchParams.get("status") || "all";
   const filter: FilterKey = (["active", "pending", "inactive", "unpaid"] as const).includes(statusParam as never) ? (statusParam as FilterKey) : "all";
@@ -319,6 +400,7 @@ function MembershipView() {
         actions={
           <>
             <input ref={inputRef} hidden type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} />
+            <input ref={docsRef} hidden type="file" multiple accept="image/*,application/pdf" onChange={handleDocs} />
             <Button variant="outlined" color="inherit" endIcon={<MoreHorizRounded />} onClick={e => setMoreEl(e.currentTarget)} aria-haspopup="menu">
               Export & import
             </Button>
@@ -361,6 +443,22 @@ function MembershipView() {
                     <DescriptionRounded fontSize="small" />
                   </ListItemIcon>
                   <ListItemText primary="Download import template" secondary="The columns the import understands" />
+                </MenuItem>
+              )}
+              {can("members.manage") && (
+                <MenuItem
+                  onClick={() => {
+                    setMoreEl(null);
+                    docsRef.current?.click();
+                  }}
+                >
+                  <ListItemIcon>
+                    <PhotoLibraryRounded fontSize="small" />
+                  </ListItemIcon>
+                  <ListItemText
+                    primary="Upload documents"
+                    secondary={`Many at once, named by PNS ID: P00012-${Object.keys(MEMBER_DOCUMENTS).join(", -")}`}
+                  />
                 </MenuItem>
               )}
             </Menu>

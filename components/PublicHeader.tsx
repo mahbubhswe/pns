@@ -5,6 +5,7 @@
 // sections); only News, Documents and Track open separate pages.
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   AppBar,
   Box,
@@ -63,6 +64,8 @@ export default function PublicHeader({ overlay = false, site = DEFAULT_SITE_SETT
   const theme = useTheme();
   const [scrolled, setScrolled] = useState(!overlay);
   const [farDown, setFarDown] = useState(false);
+  // Not on the sign-in and application pages: there it would cover the form's own buttons.
+  const onAuthPage = (usePathname() ?? "").startsWith("/auth");
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -162,7 +165,7 @@ export default function PublicHeader({ overlay = false, site = DEFAULT_SITE_SETT
       </Drawer>
 
       {/* Phones: a slim "Apply" bar once the visitor has scrolled past the top of the page. */}
-      {registrationOpen && (
+      {registrationOpen && !onAuthPage && (
         <Slide direction="up" in={farDown} mountOnEnter unmountOnExit>
           <Box
             sx={{
