@@ -2,25 +2,9 @@
 
 import React, { useRef, useState } from "react";
 import useSWR from "swr";
-import dayjs from "dayjs";
 import Swal from "sweetalert2";
-import {
-  Alert,
-  Box,
-  Button,
-  Card,
-  Chip,
-  CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  IconButton,
-  Stack,
-  TextField,
-  Tooltip,
-  Typography,
-} from "@mui/material";
+import { Box, Button, ButtonBase, IconButton, Stack, TextField, Tooltip, Typography } from "@mui/material";
+import { alpha } from "@mui/material/styles";
 import UploadFileRounded from "@mui/icons-material/UploadFileRounded";
 import EditRounded from "@mui/icons-material/EditRounded";
 import DeleteOutlineRounded from "@mui/icons-material/DeleteOutlineRounded";
@@ -28,8 +12,12 @@ import VisibilityRounded from "@mui/icons-material/VisibilityRounded";
 import PictureAsPdfRounded from "@mui/icons-material/PictureAsPdfRounded";
 import ImageRounded from "@mui/icons-material/ImageRounded";
 import OpenInNewRounded from "@mui/icons-material/OpenInNewRounded";
+import DescriptionRounded from "@mui/icons-material/DescriptionRounded";
+import CloudUploadRounded from "@mui/icons-material/CloudUploadRounded";
 import PageGate from "@/components/dashboard/PageGate";
-import { PageHeader } from "@/components/dashboard/ui";
+import { EmptyState, PageHeader } from "@/components/dashboard/ui";
+import FormDialog, { FieldLabel } from "@/components/dashboard/FormDialog";
+import { ListCard, ListFooter, ListRow, ListRows, ListSearch, ListSkeleton, ListToolbar, Pill, Segmented, Tag, Thumb, matches, relativeDay } from "@/components/dashboard/list";
 import PostAudienceField from "@/components/dashboard/PostAudienceField";
 import { DocumentPreviewDialog } from "@/components/documents/DocumentsView";
 import { apiDelete, apiPatch, apiPostForm, errorMessage, getJSON } from "@/lib/api";
@@ -38,12 +26,20 @@ import type { DocumentsListResponse, SiteDocumentDto } from "@/types/api";
 
 type Draft = { id?: number; title: string; description: string; audience: PostAudience; sortOrder: number };
 
+const sizeLabel = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+
 function DocumentForm({ draft, onClose, onSaved }: { draft: Draft; onClose: () => void; onSaved: () => void }) {
   const [form, setForm] = useState<Draft>(draft);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const [over, setOver] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const isNew = !form.id;
+
+  function pick(f: File | null) {
+    setFile(f);
+    if (f && !form.title) setForm(d => ({ ...d, title: f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ") }));
+  }
 
   async function save() {
     try {
@@ -74,66 +70,122 @@ function DocumentForm({ draft, onClose, onSaved }: { draft: Draft; onClose: () =
   }
 
   return (
-    <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{isNew ? "Upload a document" : "Edit document"}</DialogTitle>
-      <DialogContent dividers>
-        <Stack spacing={2}>
-          {isNew && (
-            <Box>
-              <input
-                ref={fileRef}
-                type="file"
-                hidden
-                accept="application/pdf,image/*"
-                onChange={e => {
-                  const f = e.target.files?.[0] || null;
-                  setFile(f);
-                  if (f && !form.title) setForm(d => ({ ...d, title: f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ") }));
-                  e.currentTarget.value = "";
-                }}
-              />
-              <Button variant="outlined" fullWidth startIcon={<UploadFileRounded />} onClick={() => fileRef.current?.click()} sx={{ justifyContent: "flex-start" }}>
-                {file ? file.name : "Choose a PDF or image (max 20 MB)"}
-              </Button>
-            </Box>
-          )}
-          <TextField label="Title" placeholder="e.g. PNS Constitution 2024" value={form.title} onChange={e => setForm(d => ({ ...d, title: e.target.value }))} required fullWidth />
+    <FormDialog
+      title={isNew ? "Upload a document" : "Edit document"}
+      subtitle={isNew ? "PDF or image, up to 20 MB" : undefined}
+      icon={isNew ? <UploadFileRounded /> : <EditRounded />}
+      onClose={onClose}
+      onSubmit={save}
+      submitLabel={isNew ? "Upload" : "Save"}
+      busy={busy}
+      disabled={!form.title.trim() || (isNew && !file)}
+    >
+      <Stack spacing={2.5}>
+        {isNew && (
+          <>
+            <input
+              ref={fileRef}
+              type="file"
+              hidden
+              accept="application/pdf,image/*"
+              onChange={e => {
+                pick(e.target.files?.[0] || null);
+                e.currentTarget.value = "";
+              }}
+            />
+            {/* Click or drop a file here */}
+            <ButtonBase
+              onClick={() => fileRef.current?.click()}
+              onDragOver={e => {
+                e.preventDefault();
+                setOver(true);
+              }}
+              onDragLeave={() => setOver(false)}
+              onDrop={e => {
+                e.preventDefault();
+                setOver(false);
+                pick(e.dataTransfer.files?.[0] || null);
+              }}
+              sx={theme => ({
+                width: "100%",
+                p: 2.5,
+                gap: 1.5,
+                justifyContent: file ? "flex-start" : "center",
+                flexDirection: file ? "row" : "column",
+                textAlign: file ? "left" : "center",
+                borderRadius: "16px",
+                border: `1.5px dashed ${over ? theme.palette.primary.main : theme.palette.divider}`,
+                bgcolor: over ? alpha(theme.palette.primary.main, 0.08) : alpha(theme.palette.primary.main, 0.03),
+                transition: "border-color .2s ease, background-color .2s ease",
+                "&:hover": { borderColor: "primary.main" },
+              })}
+            >
+              {file ? (
+                <>
+                  <Thumb icon={file.type === "application/pdf" ? <PictureAsPdfRounded /> : <ImageRounded />} tint={file.type === "application/pdf" ? "#D23B3B" : undefined} />
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography sx={{ fontWeight: 700 }} noWrap>
+                      {file.name}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {sizeLabel(file.size)} · click to choose another
+                    </Typography>
+                  </Box>
+                </>
+              ) : (
+                <>
+                  <CloudUploadRounded color="primary" sx={{ fontSize: 34 }} />
+                  <Box>
+                    <Typography sx={{ fontWeight: 700 }}>Choose a file or drop it here</Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      PDF, JPG or PNG
+                    </Typography>
+                  </Box>
+                </>
+              )}
+            </ButtonBase>
+          </>
+        )}
+
+        <Box>
+          <FieldLabel>Details</FieldLabel>
+          <Stack spacing={2}>
+            <TextField label="Title" placeholder="e.g. PNS Constitution 2024" value={form.title} onChange={e => setForm(d => ({ ...d, title: e.target.value }))} required fullWidth />
+            <TextField label="Description (optional)" value={form.description} onChange={e => setForm(d => ({ ...d, description: e.target.value }))} fullWidth multiline minRows={2} />
+          </Stack>
+        </Box>
+
+        <PostAudienceField kind="document" value={form.audience} onChange={a => setForm(d => ({ ...d, audience: a }))} />
+
+        <Stack direction="row" spacing={1.5} alignItems="center">
           <TextField
-            label="Description (optional)"
-            value={form.description}
-            onChange={e => setForm(d => ({ ...d, description: e.target.value }))}
-            fullWidth
-            multiline
-            minRows={2}
-          />
-          <PostAudienceField kind="document" value={form.audience} onChange={a => setForm(d => ({ ...d, audience: a }))} />
-          <TextField
-            label="Display order"
+            label="Order"
             type="number"
+            size="small"
             value={form.sortOrder}
             onChange={e => setForm(d => ({ ...d, sortOrder: Math.max(0, Number(e.target.value) || 0) }))}
-            sx={{ width: 160 }}
-            helperText="Lower shows first"
+            sx={{ width: 96 }}
           />
+          <Typography variant="body2" color="text.secondary">
+            Lower numbers show first on the Documents page.
+          </Typography>
         </Stack>
-      </DialogContent>
-      <DialogActions sx={{ px: 3, py: 2 }}>
-        <Button onClick={onClose} disabled={busy}>
-          Cancel
-        </Button>
-        <Button variant="contained" onClick={save} disabled={busy || !form.title.trim() || (isNew && !file)}>
-          {busy ? "Saving…" : isNew ? "Upload" : "Save"}
-        </Button>
-      </DialogActions>
-    </Dialog>
+      </Stack>
+    </FormDialog>
   );
 }
+
+type Filter = "all" | PostAudience;
 
 export default function DocumentsAdminPage() {
   const { data, isLoading, mutate } = useSWR<DocumentsListResponse>("/api/admin/documents", getJSON);
   const [editing, setEditing] = useState<Draft | null>(null);
   const [viewing, setViewing] = useState<SiteDocumentDto | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [search, setSearch] = useState("");
   const docs = data?.documents || [];
+  const count = (a: PostAudience) => docs.filter(d => d.audience === a).length;
+  const rows = docs.filter(d => filter === "all" || d.audience === filter).filter(d => matches(search, d.title, d.description, d.fileName));
 
   async function remove(d: SiteDocumentDto) {
     const ok = await Swal.fire({ title: `Delete "${d.title}"?`, icon: "warning", showCancelButton: true, confirmButtonText: "Delete", confirmButtonColor: "#D23B3B" });
@@ -146,6 +198,12 @@ export default function DocumentsAdminPage() {
     }
   }
 
+  const uploadButton = (
+    <Button variant="contained" startIcon={<UploadFileRounded />} onClick={() => setEditing({ title: "", description: "", audience: "PUBLIC", sortOrder: (docs.at(-1)?.sortOrder ?? 0) + 1 })}>
+      Upload document
+    </Button>
+  );
+
   return (
     <PageGate title="Documents" permission="documents.manage">
       <PageHeader
@@ -157,60 +215,84 @@ export default function DocumentsAdminPage() {
             <Button href="/documents" target="_blank" endIcon={<OpenInNewRounded />}>
               View page
             </Button>
-            <Button
-              variant="contained"
-              startIcon={<UploadFileRounded />}
-              onClick={() => setEditing({ title: "", description: "", audience: "PUBLIC", sortOrder: (docs.at(-1)?.sortOrder ?? 0) + 1 })}
-            >
-              Upload document
-            </Button>
+            {uploadButton}
           </Stack>
         }
       />
-      {isLoading ? (
-        <Box sx={{ display: "flex", justifyContent: "center", py: 8 }}>
-          <CircularProgress />
-        </Box>
-      ) : docs.length === 0 ? (
-        <Alert severity="info">No documents yet. Upload the PNS Constitution, registration certificate and others.</Alert>
-      ) : (
-        <Stack spacing={1.25}>
-          {docs.map(d => (
-            <Card key={d.id} sx={{ p: 1.75, display: "flex", gap: 2, alignItems: "center" }}>
-              <Box sx={{ color: d.isPdf ? "error.main" : "primary.main", display: "grid", placeItems: "center" }}>{d.isPdf ? <PictureAsPdfRounded /> : <ImageRounded />}</Box>
-              <Box sx={{ flex: 1, minWidth: 0 }}>
-                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                  <Typography sx={{ fontWeight: 750 }}>{d.title}</Typography>
-                  <Chip
-                    size="small"
-                    variant="outlined"
-                    label={POST_AUDIENCE_LABELS[d.audience].label}
-                    color={d.audience === "PUBLIC" ? "primary" : d.audience === "MEMBERS" ? "secondary" : "default"}
-                  />
-                </Stack>
-                <Typography variant="caption" color="text.secondary">
-                  #{d.sortOrder} · {d.fileName} · {dayjs(d.createdAt).format("D MMM YYYY")}
-                </Typography>
-              </Box>
-              <Tooltip title="Preview">
-                <IconButton onClick={() => setViewing(d)}>
-                  <VisibilityRounded />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title="Edit">
-                <IconButton onClick={() => setEditing({ id: d.id, title: d.title, description: d.description || "", audience: d.audience, sortOrder: d.sortOrder })}>
-                  <EditRounded />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title="Delete">
-                <IconButton color="error" onClick={() => remove(d)}>
-                  <DeleteOutlineRounded />
-                </IconButton>
-              </Tooltip>
-            </Card>
-          ))}
-        </Stack>
-      )}
+      <ListCard>
+        <ListToolbar
+          filter={
+            <Segmented<Filter>
+              label="Filter documents by who can see them"
+              value={filter}
+              onChange={setFilter}
+              loading={isLoading}
+              options={[
+                { key: "all", label: "All", count: docs.length },
+                { key: "PUBLIC", label: "Public", count: count("PUBLIC") },
+                { key: "MEMBERS", label: "Members", count: count("MEMBERS") },
+                { key: "STAFF", label: "Staff", count: count("STAFF") },
+              ]}
+            />
+          }
+        >
+          <ListSearch value={search} onChange={setSearch} placeholder="Search documents" />
+        </ListToolbar>
+
+        {isLoading ? (
+          <ListSkeleton />
+        ) : rows.length === 0 ? (
+          <EmptyState
+            icon={<DescriptionRounded />}
+            title={docs.length === 0 ? "No documents yet" : "No document matches"}
+            body={docs.length === 0 ? "Upload the PNS Constitution, registration certificate and others." : "Try a different search or filter."}
+            action={docs.length === 0 ? uploadButton : undefined}
+          />
+        ) : (
+          <ListRows>
+            {rows.map(d => {
+              const when = relativeDay(d.createdAt);
+              return (
+                <ListRow
+                  key={d.id}
+                  onClick={() => setViewing(d)}
+                  leading={<Thumb icon={d.isPdf ? <PictureAsPdfRounded /> : <ImageRounded />} tint={d.isPdf ? "#D23B3B" : undefined} />}
+                  title={d.title}
+                  badges={<Pill label={POST_AUDIENCE_LABELS[d.audience].label} tone={d.audience === "PUBLIC" ? "success" : d.audience === "MEMBERS" ? "info" : "neutral"} />}
+                  subtitle={d.description || d.fileName || ""}
+                  tag={<Tag>#{d.sortOrder}</Tag>}
+                  meta={when.main}
+                  metaTitle={when.sub || undefined}
+                  actions={
+                    <>
+                      <Tooltip title="Preview">
+                        <IconButton size="small" aria-label={`Preview ${d.title}`} onClick={() => setViewing(d)}>
+                          <VisibilityRounded fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                      <Tooltip title="Edit">
+                        <IconButton
+                          size="small"
+                          aria-label={`Edit ${d.title}`}
+                          onClick={() => setEditing({ id: d.id, title: d.title, description: d.description || "", audience: d.audience, sortOrder: d.sortOrder })}
+                        >
+                          <EditRounded fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                      <Tooltip title="Delete">
+                        <IconButton size="small" color="error" aria-label={`Delete ${d.title}`} onClick={() => remove(d)}>
+                          <DeleteOutlineRounded fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    </>
+                  }
+                />
+              );
+            })}
+          </ListRows>
+        )}
+        {!isLoading && rows.length > 0 && <ListFooter>{rows.length === docs.length ? `${docs.length} document${docs.length === 1 ? "" : "s"}` : `${rows.length} of ${docs.length} shown`}</ListFooter>}
+      </ListCard>
       {editing && (
         <DocumentForm
           draft={editing}
