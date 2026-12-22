@@ -1,0 +1,62 @@
+# PNS on our own server. Always run with the project name `pns`:
+#   docker compose -p pns up -d --build
+# Everything here is separate from other apps on the same server: its own
+# network, database, volumes, and a port bound to 127.0.0.1 only (the host's
+# nginx forwards pns-bd.org to it). Secrets come from .env.production
+# (copy .env.production.example). See docs/DEPLOY-VPS.md.
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    env_file: .env.production
+    volumes:
+      - db:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 768m
+    logging: *logging
+
+  app:
+    build: { context: ., target: runner }
+    image: pns-app:latest
+    restart: unless-stopped
+    env_file: .env.production
+    depends_on:
+      db: { condition: service_healthy }
+    ports:
+      - "127.0.0.1:${PNS_PORT:-3100}:3000"
+    volumes:
+      - uploads:/app/public/uploads
+      - private:/app/storage/private
+    networks: [internal, outside]
+    mem_limit: 1g
+    logging: *logging
+
+  # One-off: docker compose -p pns run --rm migrate
+  migrate:
+    build: { context: ., target: migrate }
+    image: pns-migrate:latest
+    env_file: .env.production
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [internal]
+    profiles: [tools]
+    logging: *logging
+
+networks:
+  internal: { internal: true }
+  outside: {}
+
+volumes:
+  db:
+  uploads:
+  private:

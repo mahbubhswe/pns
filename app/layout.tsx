@@ -9,6 +9,10 @@ import { Hind_Siliguri, Plus_Jakarta_Sans } from "next/font/google";
 const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"], style: ["normal", "italic"], display: "swap", variable: "--font-jakarta" });
 const hind = Hind_Siliguri({ subsets: ["bengali", "latin"], weight: ["400", "500", "600", "700"], display: "swap", variable: "--font-hind" });
 
+// Every page reads settings from the database, so nothing is rendered at build
+// time (a Docker build has no database, and baked pages would go stale).
+export const dynamic = "force-dynamic";
+
 /** Site name and tagline come from the database (dashboard → Settings). */
 export async function generateMetadata(): Promise<Metadata> {
   const { site } = await getPublicSettings();

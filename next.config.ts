@@ -10,6 +10,13 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Own server (Docker): a self-contained build. Vercel builds without it.
+  output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
+  // Files uploaded after the build are not served from public/ by `next start`;
+  // the route reads them from disk instead (only when no built file matches).
+  async rewrites() {
+    return { beforeFiles: [], afterFiles: [], fallback: [{ source: "/uploads/:path*", destination: "/api/uploads/:path*" }] };
+  },
   images: {
     remotePatterns: [
       {
