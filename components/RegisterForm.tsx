@@ -336,6 +336,18 @@ export default function PnsMembershipForm({
   const isAssociate = v.membershipType === "ASSOCIATE";
   const [reviewOpen, setReviewOpen] = useState(false);
   const [applicationRef, setApplicationRef] = useState<string | null>(null);
+  // After a successful submit: where the payment page is, and seconds left before going there.
+  const [paymentUrl, setPaymentUrl] = useState<string | null>(null);
+  const [countdown, setCountdown] = useState(5);
+  useEffect(() => {
+    if (!paymentUrl) return;
+    if (countdown <= 0) {
+      window.location.assign(paymentUrl);
+      return;
+    }
+    const t = setTimeout(() => setCountdown(c => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [paymentUrl, countdown]);
   const [errors, setErrors] = useState<Partial<Record<Key, string>>>({});
   const [touched, setTouched] = useState<Partial<Record<Key, boolean>>>({});
   const [submittedOnce, setSubmittedOnce] = useState(false);
@@ -476,9 +488,8 @@ export default function PnsMembershipForm({
       setApplicationRef(data.applicationRef || null);
       setReviewOpen(false);
       if (data.paymentUrl) {
-        // Application saved; continue to the payment gateway (keep the reference shown meanwhile).
-        setToast({ open: true, msg: "Application saved. Taking you to the payment page…", sev: "success" });
-        window.location.assign(data.paymentUrl);
+        // Registration is saved: say so clearly, then go to the payment gateway after a short countdown.
+        setPaymentUrl(data.paymentUrl);
       } else {
         setToast({ open: true, msg: data.message || "Submitted successfully.", sev: "success" });
       }
@@ -668,14 +679,17 @@ export default function PnsMembershipForm({
         >
           {locked && (
             <Box
+              role="status"
+              aria-live="polite"
               sx={theme => ({
-                position: "absolute",
+                // Fixed, so the message is in view wherever the page was scrolled.
+                position: "fixed",
                 inset: 0,
-                zIndex: 50,
+                zIndex: theme.zIndex.modal + 1,
                 backgroundColor:
                   theme.palette.mode === "dark"
-                    ? "rgba(15,15,15,0.92)"
-                    : "rgba(255,255,255,0.92)",
+                    ? "rgba(15,15,15,0.97)"
+                    : "rgba(255,255,255,0.97)",
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "center",
@@ -687,7 +701,7 @@ export default function PnsMembershipForm({
             >
               <CheckCircleOutlineIcon color="success" sx={{ fontSize: 56 }} />
               <Typography variant="h5" fontWeight="bold">
-                Application submitted
+                Your membership registration is complete
               </Typography>
               {applicationRef && (
                 <Box sx={{ my: 1 }}>
@@ -708,12 +722,31 @@ export default function PnsMembershipForm({
                   </Typography>
                 </Box>
               )}
-              <Typography variant="body2" color="text.secondary">
-                Need to make a change now? Contact the society with your reference number.
-              </Typography>
-              <Button component={Link} href="/track" variant="outlined" sx={{ mt: 1 }}>
-                Track your application
-              </Button>
+              {paymentUrl ? (
+                <Stack spacing={1.5} alignItems="center" sx={{ maxWidth: 460 }}>
+                  <Stack direction="row" spacing={1.25} alignItems="center">
+                    <CircularProgress size={18} />
+                    <Typography fontWeight={700}>
+                      Now taking you to the payment page{countdown > 0 ? ` in ${countdown}…` : "…"}
+                    </Typography>
+                  </Stack>
+                  <Button variant="contained" size="large" onClick={() => window.location.assign(paymentUrl)}>
+                    Go to payment now
+                  </Button>
+                  <Typography variant="body2" color="text.secondary">
+                    If the payment does not go through, your registration is still saved. Log in with your email and password and pay from your profile, or use Track your application.
+                  </Typography>
+                </Stack>
+              ) : (
+                <>
+                  <Typography variant="body2" color="text.secondary">
+                    Need to make a change now? Contact the society with your reference number.
+                  </Typography>
+                  <Button component={Link} href="/track" variant="outlined" sx={{ mt: 1 }}>
+                    Track your application
+                  </Button>
+                </>
+              )}
             </Box>
           )}
           <Stack spacing={3} sx={{ opacity: locked ? 0.4 : 1 }}>
