@@ -53,13 +53,15 @@ export default function Profile({
 
   /** Pay something that is still unpaid: a payment page, or the membership fee. */
   async function onPay(x: MemberPaymentDto) {
-    if (x.payUrl) return window.location.assign(x.payUrl);
     const me = data?.profile;
     if (!me) return;
     setPaying(x.key);
     setPayError("");
     try {
-      const res = await apiPost<StartPaymentResponse>("/api/payments/start", { ref: me.applicationRef, phone: me.contactNumber });
+      // Straight to the gateway: an event payment with its saved choices, or the membership fee.
+      const res = x.paymentId
+        ? await apiPost<StartPaymentResponse>(`/api/profile/payments/${x.paymentId}/pay`)
+        : await apiPost<StartPaymentResponse>("/api/payments/start", { ref: me.applicationRef, phone: me.contactNumber });
       window.location.assign(res.paymentUrl);
     } catch (err) {
       setPayError(errorMessage(err, "Could not start the payment"));

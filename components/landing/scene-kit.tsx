@@ -656,14 +656,19 @@ export function CarShape({ kind = "sedan", color = "#C8463A", night = false }: {
     <g>
       {night && <path d={`M${b.w - 4} -24 L${b.w + 230} -54 L${b.w + 230} 12 Z`} fill="url(#beam)" opacity={0.75} />}
       <ellipse cx={b.w / 2} cy={2} rx={b.w * 0.5} ry={5} fill="#000" opacity={0.18} />
-      <path d={b.body} fill={isTaxi ? "#F2C230" : color} />
-      <path d={b.body} fill="url(#carshine)" opacity={0.6} />
-      <path d={b.win} fill={night ? "#2A3550" : "#9FC9E3"} opacity={0.95} />
+      {/* The body paths are drawn with the bonnet on the left; mirror them so the
+          car faces right, where its headlight is and where it drives (dir=1). */}
+      <g transform={`translate(${b.w} 0) scale(-1 1)`}>
+        <path d={b.body} fill={isTaxi ? "#F2C230" : color} />
+        <path d={b.body} fill="url(#carshine)" opacity={0.6} />
+        <path d={b.win} fill={night ? "#2A3550" : "#9FC9E3"} opacity={0.95} />
+        {isTaxi && <rect x={b.w * 0.42} y={-66} width={22} height={8} rx={2} fill="#2B2B2B" />}
+      </g>
       <rect x={10} y={-22} width={b.w - 22} height={2} fill="#fff" opacity={0.35} />
-      {isTaxi && <rect x={b.w * 0.42} y={-66} width={22} height={8} rx={2} fill="#2B2B2B" />}
       <rect x={b.w - 12} y={-30} width={9} height={6} rx={2} fill={night ? "#FFF6C8" : "#FFF1B8"} />
       <rect x={4} y={-30} width={7} height={6} rx={2} fill="#E8302E" opacity={night ? 1 : 0.85} />
-      {b.wheels.map(wx => (
+      {/* Wheels are moved, not mirrored, so they keep turning the way the car drives. */}
+      {b.wheels.map(w => b.w - w).map(wx => (
         <g key={wx} transform={`translate(${wx} -${b.r - 2})`}>
           <circle r={b.r} fill="#1F2327" />
           <g className="pns-spin" style={vars({ "--dur": ".45s" })}>

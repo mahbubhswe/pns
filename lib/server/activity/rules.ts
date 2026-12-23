@@ -72,6 +72,7 @@ export const ACTIVITY_RULES: ActivityRule[] = [
   r("POST", "/api/admin/checkin/[token]/reissue", "payments", "Reissued a card", "staff", "card"),
   r("POST", "/api/admin/gate/[id]", "payments", "Scanned a card at the gate", "staff", "paypage"),
   r("POST", "/api/pay/[slug]", "payments", "Started an event payment", "member"),
+  r("POST", "/api/profile/payments/[id]/pay", "payments", "Paid an unpaid event payment again", "member"),
 
   // Content
   r("POST", "/api/admin/posts", "content", "Wrote a post", "staff"),

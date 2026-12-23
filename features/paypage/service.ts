@@ -329,20 +329,53 @@ export async function submitPayPage(
     },
   });
   const ref = formatPaymentRef(created.id, created.createdAt);
-  const tranId = newTranId(created.id, tranMark(gw));
-  await prisma.pagePayment.update({ where: { id: created.id }, data: { ref, tranId } });
+  await prisma.pagePayment.update({ where: { id: created.id }, data: { ref } });
+  return openCheckout(gw, { id: created.id, ref, amount }, page, payer, origin, siteName);
+}
 
+/** A new gateway checkout (with a new transaction id) for a saved payment. */
+async function openCheckout(
+  gw: NonNullable<Awaited<ReturnType<typeof getActiveGateway>>>,
+  payment: { id: number; ref: string; amount: number },
+  page: PaymentPage,
+  payer: PayerDto,
+  origin: string,
+  siteName: string
+): Promise<{ paymentUrl: string; ref: string }> {
+  const tranId = newTranId(payment.id, tranMark(gw));
+  await prisma.pagePayment.update({ where: { id: payment.id }, data: { tranId } });
   const cb = `${origin}/api/payments/moneybag`;
   const o = `?o=${encodeURIComponent(tranId)}`;
   const paymentUrl = await createCheckout(gw, {
     tranId,
-    amount,
+    amount: payment.amount,
     productName: `${siteName}: ${page.title}`.slice(0, 250),
     customer: { name: payer.name, email: payer.email ?? "no-reply@example.com", phone: payer.phone, address: "Purbachal" },
     urls: { success: `${cb}/success${o}`, fail: `${cb}/fail${o}`, cancel: `${cb}/cancel${o}`, ipn: `${cb}/ipn${o}` },
-    ref,
+    ref: payment.ref,
   });
-  return { paymentUrl, ref };
+  return { paymentUrl, ref: payment.ref };
+}
+
+/**
+ * Pay a member's own unpaid payment again (from their profile), straight to the
+ * gateway: same choices and amount, no form to fill in again.
+ */
+export async function resumePagePayment(paymentId: number, memberId: number, origin: string, siteName: string): Promise<{ paymentUrl: string; ref: string }> {
+  const payment = await prisma.pagePayment.findUnique({ where: { id: paymentId }, include: { page: true } });
+  if (!payment || payment.memberId !== memberId) throw ApiError.notFound("This payment was not found.");
+  if (payment.status === "PAID") throw ApiError.conflict("This is already paid.");
+  const { closedReason, spotsLeft } = await availability(payment.page);
+  if (closedReason) throw ApiError.forbidden(CLOSED_MESSAGE[closedReason]);
+  if (spotsLeft !== null && payment.quantity > spotsLeft) throw ApiError.forbidden(CLOSED_MESSAGE.full);
+  const payer = await getPayer(memberId);
+  if (!payer) throw ApiError.unauthorized("Please log in again to pay.");
+  if (payer.blocked) throw ApiError.forbidden(payer.blocked);
+  const gw = await getActiveGateway();
+  if (!gw) throw ApiError.forbidden(CLOSED_MESSAGE.gateway);
+  const ref = payment.ref ?? formatPaymentRef(payment.id, payment.createdAt);
+  if (!payment.ref) await prisma.pagePayment.update({ where: { id: payment.id }, data: { ref } });
+  return openCheckout(gw, { id: payment.id, ref, amount: payment.amount }, payment.page, payer, origin, siteName);
 }
 
 // ---------------------------------------------------------------------------
@@ -505,6 +538,7 @@ export async function listMemberPayments(memberId: number): Promise<MemberPaymen
       event: x.page.cardTemplateId ? { date: x.page.eventDate?.toISOString() ?? null, venue: x.page.venue, upcoming } : null,
       card: cardUrl && upcoming && x.cardToken ? await getCardView(x.cardToken) : null,
       payUrl: x.status === "PAID" ? null : `/pay/${x.page.slug}`,
+      paymentId: x.status === "PAID" ? null : x.id,
     });
   }
   payments.push({
@@ -522,6 +556,7 @@ export async function listMemberPayments(memberId: number): Promise<MemberPaymen
     event: null,
     card: null,
     payUrl: null,
+    paymentId: null,
   });
   payments.sort((a, b) => b.date.localeCompare(a.date));
   return { payments, totalPaid: payments.reduce((sum, p) => sum + (p.status === "PAID" ? p.amount : 0), 0) };

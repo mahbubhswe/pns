@@ -575,6 +575,8 @@ export type MemberPaymentDto = {
   card: CardViewDto | null;
   /** For a payment-page payment that is not paid yet: the page to pay it on. */
   payUrl: string | null;
+  /** For a payment-page payment that is not paid yet: pay it again straight at the gateway. */
+  paymentId: number | null;
 };
 export type MemberPaymentsResponse = { payments: MemberPaymentDto[]; totalPaid: number };
 
