@@ -7,7 +7,8 @@
   3. On the server: backup → set PNS_TAG → migrations → restart the app →
      health check. If the app does not come up, it goes back to the previous
      version (the database backup from this run stays in ~/pns/backups).
-  4. Keeps only the new and the previous image; checks https://pns-bd.org.
+  4. Keeps only the new and the previous image (only the new one when the
+     server has less than 5 GB free); checks https://pns-bd.org.
 
   Options:  --check         only run the checks; change nothing
             --allow-dirty   deploy uncommitted changes (tag ends in -dirty)
@@ -125,6 +126,10 @@ done
 echo "pns-app:$TAG is running."
 # Keep only the new and the previous version.
 for t in $(docker images pns-app --format '{{.Tag}}' | grep -vx -e "$TAG" -e "$OLD"); do docker rmi "pns-app:$t" >/dev/null </dev/null && echo "removed old image pns-app:$t"; done
+# Short on disk (the server is shared): drop the previous version too.
+if [ "$OLD" != "$TAG" ] && [ "$(df --output=avail -BM / | tail -1 | tr -dc 0-9)" -lt ${MIN_FREE_GB * 1024} ]; then
+  docker rmi "pns-app:$OLD" >/dev/null </dev/null && echo "low disk: removed previous image pns-app:$OLD (rollback now needs a new build)"
+fi
 df -h / | tail -1
 `;
 const sw = spawnSync("ssh", ["-o", "BatchMode=yes", SERVER, "bash -s"], { cwd: root, input: remote, encoding: "utf8", stdio: ["pipe", "inherit", "inherit"] });
