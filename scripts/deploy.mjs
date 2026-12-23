@@ -11,6 +11,8 @@
 
   Options:  --check         only run the checks; change nothing
             --allow-dirty   deploy uncommitted changes (tag ends in -dirty)
+            --tag=<tag>     switch to an image that is already on the server
+                            (e.g. a rollback), without building
   Env:      PNS_SERVER      default julkarnine@152.42.255.81
   See docs/DEPLOY-VPS.md.
 */
@@ -46,7 +48,8 @@ const dirty = out("git", ["status", "--porcelain"]).text;
 if (dirty && !allowDirty && !checkOnly) fail("Uncommitted changes. Commit first (or use --allow-dirty).");
 if (dirty) console.log("Note: there are uncommitted changes.");
 const sha = out("git", ["rev-parse", "--short", "HEAD"]).text;
-const TAG = sha + (dirty ? "-dirty" : "");
+const tagArg = process.argv.find(a => a.startsWith("--tag="))?.slice(6);
+const TAG = tagArg || sha + (dirty ? "-dirty" : "");
 console.log(`Version: pns-app:${TAG}`);
 
 if (!out("docker", ["info", "--format", "{{.ServerVersion}}"]).ok) fail("Docker is not running. Start Docker Desktop.");
@@ -68,6 +71,7 @@ if (checkOnly) {
 }
 
 // ------------------------------------------------------- 2. build and upload
+if (tagArg && !onServer) fail(`pns-app:${TAG} is not on the server.`);
 if (onServer) {
   console.log("This version is already on the server; skipping build and upload.");
 } else {
@@ -105,25 +109,30 @@ cd ~/pns
 TAG='${TAG}'
 OLD=$(grep '^PNS_TAG=' .env | cut -d= -f2)
 ./backup.sh || { echo "Backup failed; nothing changed."; exit 1; }
-rollback() { echo "!! $1 — going back to pns-app:$OLD"; sed -i "s/^PNS_TAG=.*/PNS_TAG=$OLD/" .env; docker compose up -d pns-app; exit 2; }
+rollback() { echo "!! $1 — going back to pns-app:$OLD"; sed -i "s/^PNS_TAG=.*/PNS_TAG=$OLD/" .env; docker compose up -d pns-app </dev/null; exit 2; }
 sed -i "s/^PNS_TAG=.*/PNS_TAG=$TAG/" .env
-if ! mig=$(docker compose run --rm --no-deps pns-app npx prisma migrate deploy 2>&1); then echo "$mig"; rollback "migration failed"; fi
+# </dev/null everywhere: this script arrives on stdin, and docker would read
+# (and swallow) the rest of it.
+if ! mig=$(docker compose run -T --rm --no-deps pns-app npx prisma migrate deploy 2>&1 </dev/null); then echo "$mig"; rollback "migration failed"; fi
 echo "$mig" | grep -vE '^npm notice' | tail -3
-docker compose up -d pns-app || rollback "could not start the app"
+docker compose up -d pns-app </dev/null || rollback "could not start the app"
 ok=0
 for i in $(seq 1 30); do
-  if docker exec pns-app node -e "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))" 2>/dev/null; then ok=1; break; fi
+  if docker exec pns-app node -e "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))" </dev/null 2>/dev/null; then ok=1; break; fi
   sleep 2
 done
 [ "$ok" = 1 ] || rollback "app did not answer"
 echo "pns-app:$TAG is running."
 # Keep only the new and the previous version.
-docker images pns-app --format '{{.Tag}}' | grep -vx -e "$TAG" -e "$OLD" | while read -r t; do docker rmi "pns-app:$t" >/dev/null && echo "removed old image pns-app:$t"; done
+for t in $(docker images pns-app --format '{{.Tag}}' | grep -vx -e "$TAG" -e "$OLD"); do docker rmi "pns-app:$t" >/dev/null </dev/null && echo "removed old image pns-app:$t"; done
 df -h / | tail -1
 `;
 const sw = spawnSync("ssh", ["-o", "BatchMode=yes", SERVER, "bash -s"], { cwd: root, input: remote, encoding: "utf8", stdio: ["pipe", "inherit", "inherit"] });
 if (sw.status === 2) fail(`Deploy failed and was rolled back to pns-app:${current}. Check: ssh ${SERVER} "docker logs pns-app --tail 50"`);
 if (sw.status !== 0) fail("Deploy failed on the server (see above).");
+// Never trust the exit code alone: the running container must use the new image.
+const running = ssh("docker inspect pns-app -f '{{.Config.Image}}'").text;
+if (running !== `pns-app:${TAG}`) fail(`The server reports success but pns-app runs ${running || "nothing"}, not pns-app:${TAG}. Check ~/pns/.env (PNS_TAG) and docker logs pns-app.`);
 
 // ------------------------------------------------------------- 4. verify
 step("Check the live site");
