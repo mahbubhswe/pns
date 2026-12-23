@@ -53,6 +53,9 @@ const envSchema = z.object({
   VERCEL: optionalString,
   VERCEL_URL: optionalString,
   NEXT_PUBLIC_VERCEL_URL: optionalString,
+
+  /** Comma-separated emails that may submit many membership applications (e.g. the office helper). */
+  SHARED_APPLICATION_EMAILS: z.string().default("helper@pns-bd.org"),
 });
 
 export type Env = z.infer<typeof envSchema>;

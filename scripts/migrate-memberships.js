@@ -77,6 +77,7 @@ async function main() {
         presentAddress: normalizeString(record.presentAddress, "NA"),
         permanentAddress: normalizeString(record.permanentAddress, "NA"),
         email,
+        emailUnique: email,
         ownerPhoto: normalizeString(record.ownerPhoto, null),
         paymentMethod: allowedPayments.has(payment) ? payment : "BKASH",
         bkashTransactionId: normalizeString(record.bkashTransactionId, null),
@@ -91,7 +92,7 @@ async function main() {
       };
 
       await prisma.user.upsert({
-        where: { email },
+        where: { emailUnique: email },
         update: data,
         create: data,
       });

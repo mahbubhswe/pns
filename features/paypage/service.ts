@@ -269,10 +269,24 @@ export function pricePayment(page: PaymentPage, input: SubmitPayPageInput, spots
   return { items, answers, quantity, amount };
 }
 
+/**
+ * Why a member may not pay for events yet; null when they may. Only approved
+ * members (fee paid, application approved by PNS) take part in events.
+ */
+function eventBlock(u: { status: string; paymentStatus: string }): string | null {
+  if (u.paymentStatus !== "PAID") return "Only approved members can join. Please pay your membership fee first.";
+  if (u.status === "PENDING") return "Only approved members can join. Your application is waiting for approval.";
+  if (u.status !== "APPROVED") return "Only approved members can join.";
+  return null;
+}
+
 /** Who a payment is made as: the logged-in member's own profile. */
 export async function getPayer(memberId: number): Promise<PayerDto | null> {
-  const u = await prisma.user.findUnique({ where: { id: memberId }, select: { ownerNameEnglish: true, contactNumber: true, email: true, pnsId: true } });
-  return u ? { name: u.ownerNameEnglish, phone: u.contactNumber, email: u.email || null, pnsId: u.pnsId } : null;
+  const u = await prisma.user.findUnique({
+    where: { id: memberId },
+    select: { ownerNameEnglish: true, contactNumber: true, email: true, pnsId: true, status: true, paymentStatus: true },
+  });
+  return u ? { name: u.ownerNameEnglish, phone: u.contactNumber, email: u.email || null, pnsId: u.pnsId, blocked: eventBlock(u) } : null;
 }
 
 /**
@@ -293,6 +307,7 @@ export async function submitPayPage(
   if (closedReason) throw ApiError.forbidden(CLOSED_MESSAGE[closedReason]);
   const payer = await getPayer(member.id);
   if (!payer) throw ApiError.unauthorized("Please log in again to pay.");
+  if (payer.blocked) throw ApiError.forbidden(payer.blocked);
 
   const { items, answers, quantity, amount } = pricePayment(page, input, spotsLeft);
 

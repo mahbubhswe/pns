@@ -9,6 +9,7 @@ import { signPasswordResetToken, verifyPasswordResetToken } from "@/lib/server/a
 import { ApiError } from "@/lib/server/http/errors";
 import { sendMail } from "@/lib/server/mail/mailer";
 import { logger } from "@/lib/server/logger";
+import { memberEmail, memberEmailTaken } from "./service";
 import type { ResetPasswordInput } from "./schema";
 
 /** Imported members without an email get a placeholder address that can't receive mail. */
@@ -60,7 +61,9 @@ async function mailLink(user: User, url: string, siteName: string, setup: boolea
  * whether it does: callers always answer "if the email exists, we sent a link".
  */
 export async function requestPasswordReset(email: string, origin: string, siteName: string): Promise<void> {
-  const user = await prisma.user.findUnique({ where: { email } });
+  // A shared email (several applications) can't tell whose password to reset.
+  const found = await prisma.user.findMany({ where: { email }, take: 2 });
+  const user = found.length === 1 ? found[0] : null;
   if (!user || isPlaceholderEmail(user.email)) return;
   await mailLink(user, linkFor(user, origin, PASSWORD_RESET_TTL_SECONDS), siteName, false);
 }
@@ -86,12 +89,11 @@ export async function inspectResetLink(token: string): Promise<{ name: string; n
  */
 export async function resetPassword(input: ResetPasswordInput): Promise<User> {
   const user = await userForToken(input.token);
-  const data: { password: string; email?: string } = { password: await bcrypt.hash(input.password, BCRYPT_ROUNDS) };
+  const data: { password: string; email?: string; emailUnique?: string | null } = { password: await bcrypt.hash(input.password, BCRYPT_ROUNDS) };
   if (isPlaceholderEmail(user.email)) {
     if (!input.email) throw ApiError.badRequest("Enter your email address — you will use it to sign in.");
-    const taken = await prisma.user.findUnique({ where: { email: input.email }, select: { id: true } });
-    if (taken) throw ApiError.conflict("This email is already used by another member account.");
-    data.email = input.email;
+    if (await memberEmailTaken(input.email)) throw ApiError.conflict("This email is already used by another member account.");
+    Object.assign(data, memberEmail(input.email));
   }
   return prisma.user.update({ where: { id: user.id }, data });
 }

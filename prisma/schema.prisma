@@ -90,7 +90,10 @@ model User {
   nidNumber        String
   presentAddress   String
   permanentAddress String
-  email            String  @unique
+  email            String
+  /// = email, except null for shared application emails (SHARED_APPLICATION_EMAILS),
+  /// so the database keeps every other member email unique.
+  emailUnique      String? @unique
   ownerPhoto       String? // store file path/URL
   /// Photo or scan of the National ID card.
   nidFile          String?
@@ -123,6 +126,8 @@ model User {
 
   // Relations
   vouchers Voucher[]
+
+  @@index([email])
 }
 
 model Post {

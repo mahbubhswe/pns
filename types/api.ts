@@ -664,5 +664,12 @@ export type PayPagesResponse = { pages: PayPageDto[] };
 export type PayPageResponse = OkResponse & { page: PayPageDto };
 export type PagePaymentsResponse = { page: PayPageDto; payments: PagePaymentDto[] };
 /** The logged-in member a payment is made as; taken from their profile, never typed. */
-export type PayerDto = { name: string; phone: string; email: string | null; pnsId: string | null };
+export type PayerDto = {
+  name: string;
+  phone: string;
+  email: string | null;
+  pnsId: string | null;
+  /** Why this member may not pay yet (not approved / fee unpaid); null = may pay. */
+  blocked: string | null;
+};
 export type SubmitPayPageResponse = { paymentUrl: string; ref: string };

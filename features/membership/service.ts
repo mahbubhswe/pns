@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma, User } from "@/lib/generated/prisma";
 import { BCRYPT_ROUNDS } from "@/lib/config/constants";
 import { ApiError } from "@/lib/server/http/errors";
+import { env } from "@/lib/config/env";
 import { GENERAL_PNS_ID, MEMBERSHIP_FEE_DEFAULT, formatApplicationRef, formatPnsId, memberStatusFromUi, normalizePnsId, MEMBER_DOCUMENTS, PRIVATE_MEMBER_FILES, type MemberDocumentKind, type PrivateMemberFile } from "@/lib/shared/membership";
 import type { MembershipStats } from "@/types/api";
 import type {
@@ -21,12 +22,28 @@ export type RegistrationFiles = {
   nidFile: string | null;
 };
 
+/** Emails that may hold many applications (the office helper); every other email holds one. */
+export function isSharedApplicationEmail(email: string): boolean {
+  const shared = env.SHARED_APPLICATION_EMAILS.split(",").map(e => e.trim().toLowerCase());
+  return shared.includes(email.trim().toLowerCase());
+}
+
+/** `email` plus its unique copy (none for a shared email); write both together. */
+export const memberEmail = (email: string) => ({ email, emailUnique: isSharedApplicationEmail(email) ? null : email });
+
+/** Whether another member already uses this (non-shared) email. */
+export async function memberEmailTaken(email: string): Promise<boolean> {
+  if (isSharedApplicationEmail(email)) return false;
+  return Boolean(await prisma.user.findUnique({ where: { emailUnique: email }, select: { id: true } }));
+}
+
 /** `membershipFee` is decided by the caller from site settings, never by the client. */
 export async function registerMember(
   input: RegisterMemberInput,
   files: RegistrationFiles,
   membershipFee: number
 ): Promise<User> {
+  if (await memberEmailTaken(input.email)) throw ApiError.conflict("This email is already registered. Please log in instead.");
   const password = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
   const associate = input.membershipType === "ASSOCIATE";
 
@@ -47,7 +64,7 @@ export async function registerMember(
       nidNumber: input.nidNumber,
       presentAddress: input.presentAddress,
       permanentAddress: input.permanentAddress,
-      email: input.email,
+      ...memberEmail(input.email),
       ownerPhoto: files.ownerPhoto,
       nidFile: files.nidFile,
       password,
@@ -65,9 +82,22 @@ export async function registerMember(
   });
 }
 
-/** Returns the member when credentials are valid, otherwise throws 401. */
+const APPLICATION_REF = /^app-\d{4}-\d+$/i;
+
+/**
+ * Returns the member when credentials are valid, otherwise throws 401.
+ * Members log in with their email; applications under a shared email
+ * (several people) log in with their application number instead.
+ */
 export async function authenticateMember(input: MemberLoginInput): Promise<User> {
-  const user = await prisma.user.findUnique({ where: { email: input.email } });
+  let user: User | null;
+  if (APPLICATION_REF.test(input.email)) {
+    user = await prisma.user.findUnique({ where: { applicationRef: input.email.toUpperCase() } });
+  } else {
+    const found = await prisma.user.findMany({ where: { email: input.email }, take: 2 });
+    if (found.length > 1) throw ApiError.unauthorized("This email has several applications. Log in with the application number (APP-…) instead.");
+    user = found[0] ?? null;
+  }
   if (!user?.password) throw ApiError.unauthorized("Invalid email or password");
   const ok = await bcrypt.compare(input.password, user.password);
   if (!ok) throw ApiError.unauthorized("Invalid email or password");
@@ -179,7 +209,7 @@ export async function importMembers(rows: ImportMemberRow[]): Promise<ImportResu
       continue;
     }
     const email = row.email?.trim() || null;
-    if (email && (await prisma.user.findUnique({ where: { email }, select: { id: true } }))) {
+    if (email && (await memberEmailTaken(email))) {
       result.skipped.push({ row: line, reason: `Email ${email} already exists` });
       continue;
     }
@@ -199,7 +229,7 @@ export async function importMembers(rows: ImportMemberRow[]): Promise<ImportResu
         nidNumber: row.nid || "NA",
         presentAddress: row.address || "NA",
         permanentAddress: row.address || "NA",
-        email: email || `imported+${randomUUID()}@example.com`,
+        ...memberEmail(email || `imported+${randomUUID()}@example.com`),
         password: await bcrypt.hash(randomUUID(), BCRYPT_ROUNDS),
         paymentMethod: "BKASH",
         paymentStatus: "PAID",

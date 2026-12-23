@@ -55,7 +55,7 @@ export default function PayPageView({ page, payer, ...chrome }: PublicChrome & {
   const total = chosen.reduce((n, o) => n + qty[o.id] * o.amount, 0);
   const closed = page.closedReason ? CLOSED[page.closedReason] : "";
   const missing = page.fields.find(f => f.required && !(answers[f.id] ?? "").trim());
-  const ready = Boolean(payer) && !closed && total > 0 && !missing;
+  const ready = Boolean(payer) && !payer?.blocked && !closed && total > 0 && !missing;
 
   const step = (id: string, d: number) => setQty(q => ({ ...q, [id]: Math.max(0, Math.min(PAY_PAGE_LIMITS.maxQty, (q[id] ?? 0) + d)) }));
 
@@ -164,6 +164,16 @@ export default function PayPageView({ page, payer, ...chrome }: PublicChrome & {
                     </Box>
                   </>
                 )}
+              </Alert>
+            )}
+
+            {/* Logged in but not an approved member yet: say why, and where to go. */}
+            {payer?.blocked && !closed && (
+              <Alert severity="warning" icon={<LockRounded fontSize="inherit" />} sx={{ mb: 2.5 }}>
+                {payer.blocked}{" "}
+                <Box component={Link} href="/profile" sx={{ color: "inherit", fontWeight: 700 }}>
+                  My profile
+                </Box>
               </Alert>
             )}
 

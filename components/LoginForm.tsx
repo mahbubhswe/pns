@@ -34,7 +34,8 @@ export default function LoginForm({ site = DEFAULT_SITE_SETTINGS.site, toPayment
     sev: "success" | "error" | "info" | "warning";
   }>({ open: false, msg: "", sev: "success" });
 
-  const emailOk = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+  // An email, or an application number (APP-2026-00042) for applications under a shared email.
+  const emailOk = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim()) || /^app-\d{4}-\d+$/i.test(s.trim());
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -79,12 +80,13 @@ export default function LoginForm({ site = DEFAULT_SITE_SETTINGS.site, toPayment
             )}
             <TextField
               name="email"
-              label="Email address"
-              type="email"
+              label="Email or application no."
+              type="text"
+              inputMode="email"
               value={email}
               onChange={e => setEmail(e.target.value)}
               error={!!email && !emailOk(email)}
-              helperText={!!email && !emailOk(email) ? "Enter a valid email" : " "}
+              helperText={!!email && !emailOk(email) ? "Enter your email or application number" : " "}
               autoComplete="username"
               fullWidth
               required
