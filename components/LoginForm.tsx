@@ -23,7 +23,7 @@ import { apiPost, errorMessage } from "@/lib/api";
 import { DEFAULT_SITE_SETTINGS, type SiteSettings } from "@/lib/shared/settings";
 import type { MemberLoginResponse } from "@/types/api";
 
-export default function LoginForm({ site = DEFAULT_SITE_SETTINGS.site }: { site?: SiteSettings["site"] }) {
+export default function LoginForm({ site = DEFAULT_SITE_SETTINGS.site, toPayment = false }: { site?: SiteSettings["site"]; toPayment?: boolean }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -49,7 +49,7 @@ export default function LoginForm({ site = DEFAULT_SITE_SETTINGS.site }: { site?
         password: password.trim(),
       });
       if (!res?.ok) throw new Error("Login failed");
-      setToast({ open: true, msg: "Login successful", sev: "success" });
+      setToast({ open: true, msg: toPayment ? "Logged in. Taking you back to your payment…" : "Login successful", sev: "success" });
       // Hard navigation so the new cookie is sent with the next request.
       // /auth/login?next=/pay/… returns to that page (same-site paths only).
       const next = new URLSearchParams(window.location.search).get("next") ?? "";
@@ -72,6 +72,11 @@ export default function LoginForm({ site = DEFAULT_SITE_SETTINGS.site }: { site?
       >
         <Box component="form" onSubmit={onSubmit} action="/api/auth/login" method="post" noValidate>
           <Stack spacing={2.25}>
+            {toPayment && (
+              <Alert severity="info">
+                Log in to continue to your payment. Use the email and password from your membership application; you will come straight back to the payment page.
+              </Alert>
+            )}
             <TextField
               name="email"
               label="Email address"

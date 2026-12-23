@@ -5,7 +5,11 @@ import { getPublicSettings } from "@/features/settings";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Member Login" };
 
-export default async function LoginPage() {
-  const { site } = await getPublicSettings();
-  return <LoginForm site={site} />;
+type Props = { searchParams: Promise<{ next?: string | string[] }> };
+
+export default async function LoginPage({ searchParams }: Props) {
+  const [{ site }, { next }] = await Promise.all([getPublicSettings(), searchParams]);
+  // Sent here from a payment page: the form explains why and returns there.
+  const toPayment = typeof next === "string" && next.startsWith("/pay/");
+  return <LoginForm site={site} toPayment={toPayment} />;
 }
