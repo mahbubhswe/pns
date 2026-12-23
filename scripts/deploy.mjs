@@ -57,7 +57,8 @@ if (!out("docker", ["info", "--format", "{{.ServerVersion}}"]).ok) fail("Docker 
 const ping = ssh("echo ok");
 if (ping.text !== "ok") fail(`Cannot reach ${SERVER} over SSH.\n${ping.err}`);
 
-const freeGb = () => Number(ssh("df --output=avail -BG / | tail -1 | tr -dc 0-9").text);
+// In MB, then GB with one decimal: `df -BG` rounds up and would overstate it.
+const freeGb = () => Math.floor(Number(ssh("df --output=avail -BM / | tail -1 | tr -dc 0-9").text) / 102.4) / 10;
 const before = freeGb();
 console.log(`Server disk free: ${before} GB`);
 
