@@ -156,7 +156,8 @@ function FilePicker({
   errorText?: string;
 }) {
   return (
-    <Box>
+    // minWidth 0: a long file name is cut with "…" instead of widening the row.
+    <Box sx={{ minWidth: 0, width: "100%" }}>
       <Button component="label" variant="outlined" startIcon={<UploadFileIcon />} fullWidth size="small" sx={{ justifyContent: "flex-start" }}>
         {file ? "Change file" : label}
         <input
@@ -904,9 +905,9 @@ export default function PnsMembershipForm({
                 <Stack
                   direction={{ xs: "column", md: "row" }}
                   spacing={2}
-                  alignItems={{ xs: "stretch", md: "center" }}
+                  alignItems={{ xs: "stretch", md: "flex-start" }}
                 >
-                  <FormControl fullWidth size="small">
+                  <FormControl fullWidth size="small" sx={{ flex: 1, minWidth: 0 }}>
                     <InputLabel id="proof-type">Document type</InputLabel>
                     <Select
                       labelId="proof-type"
@@ -930,17 +931,19 @@ export default function PnsMembershipForm({
                     </FormHelperText>
                   </FormControl>
 
-                  <FilePicker
-                    required
-                    label="Upload ownership proof (PDF/JPG/PNG)"
-                    file={v.ownershipProofFile}
-                    onChange={f => {
-                      // setField already marks touched and validates
-                      setField("ownershipProofFile", f);
-                    }}
-                    helper={"Clear scan or photo. Photos are made smaller automatically; a PDF must be under 4MB."}
-                    errorText={showErr("ownershipProofFile")}
-                  />
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <FilePicker
+                      required
+                      label="Upload ownership proof (PDF/JPG/PNG)"
+                      file={v.ownershipProofFile}
+                      onChange={f => {
+                        // setField already marks touched and validates
+                        setField("ownershipProofFile", f);
+                      }}
+                      helper={"Clear scan or photo. Photos are made smaller automatically; a PDF must be under 4MB."}
+                      errorText={showErr("ownershipProofFile")}
+                    />
+                  </Box>
                 </Stack>
               </CardContent>
             </Box>

@@ -1,0 +1,62 @@
+# PNS on the shared DigitalOcean server. Lives in ~/pns as docker-compose.yml.
+# The image is built on a PC and loaded here (deploy/release.sh); nothing is
+# built on the server. Visitors reach the app through PNS's own Cloudflare
+# Tunnel (pns-tunnel → pns-app:3000); no port is published and Nginx Proxy
+# Manager is not involved. See docs/DEPLOY-VPS.md.
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  pns-db:
+    image: postgres:17-alpine
+    container_name: pns-db
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+    networks: [pns_internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 768m
+    logging: *logging
+
+  pns-app:
+    image: pns-app:${PNS_TAG:?set PNS_TAG in .env}
+    container_name: pns-app
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      pns-db: { condition: service_healthy }
+    volumes:
+      - ./uploads:/app/public/uploads
+      - ./private:/app/storage/private
+    # pns_edge: the app must reach the internet (Moneybag, SMTP); the
+    # database stays on the internal network only.
+    networks: [pns_internal, pns_edge]
+    mem_limit: 1g
+    logging: *logging
+
+  # Cloudflare Tunnel: outbound only. Token in tunnel.env (chmod 600), kept
+  # apart from .env so this container never sees the database password.
+  pns-tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: pns-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    env_file: tunnel.env
+    depends_on: [pns-app]
+    networks: [pns_internal, pns_edge]
+    mem_limit: 256m
+    logging: *logging
+
+networks:
+  pns_edge:
+    name: pns_edge
+  pns_internal:
+    name: pns_internal
+    internal: true

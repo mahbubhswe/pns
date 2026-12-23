@@ -20,6 +20,8 @@
     "db:deploy": "prisma migrate deploy",
     "db:studio": "prisma studio",
     "db:seed": "node scripts/seed-admin.js",
+    "deploy": "node scripts/deploy.mjs",
+    "deploy:check": "node scripts/deploy.mjs --check",
     "seed:admin": "node scripts/seed-admin.js",
     "migrate:memberships": "node scripts/migrate-memberships.js",
     "postinstall": "prisma generate"
