@@ -336,9 +336,9 @@ export default function PnsMembershipForm({
   const isAssociate = v.membershipType === "ASSOCIATE";
   const [reviewOpen, setReviewOpen] = useState(false);
   const [applicationRef, setApplicationRef] = useState<string | null>(null);
-  // After a successful submit: where the payment page is, and seconds left before going there.
+  // After a successful submit: the payment page, opened after a 3-second pause so the message can be read.
   const [paymentUrl, setPaymentUrl] = useState<string | null>(null);
-  const [countdown, setCountdown] = useState(5);
+  const [countdown, setCountdown] = useState(3);
   useEffect(() => {
     if (!paymentUrl) return;
     if (countdown <= 0) {
@@ -700,48 +700,38 @@ export default function PnsMembershipForm({
               })}
             >
               <CheckCircleOutlineIcon color="success" sx={{ fontSize: 56 }} />
-              <Typography variant="h5" fontWeight="bold">
-                Registration complete!
-              </Typography>
-              {applicationRef && (
-                <Box sx={{ my: 1 }}>
-                  <Typography variant="body2" color="text.secondary">
-                    Your reference number
-                  </Typography>
-                  <Stack direction="row" spacing={1} alignItems="center" justifyContent="center">
-                    <Typography sx={{ fontSize: 30, fontWeight: 900, letterSpacing: 1 }}>{applicationRef}</Typography>
-                    <IconButton
-                      aria-label="Copy reference number"
-                      onClick={() => navigator.clipboard?.writeText(applicationRef).catch(() => {})}
-                    >
-                      <ContentCopyRounded />
-                    </IconButton>
-                  </Stack>
-                  <Typography variant="body2" color="text.secondary">
-                    Keep this number for reference.
-                  </Typography>
-                </Box>
-              )}
               {paymentUrl ? (
-                <Stack spacing={1.5} alignItems="center" sx={{ maxWidth: 460 }}>
-                  <Stack direction="row" spacing={1.25} alignItems="center">
-                    <CircularProgress size={18} />
-                    <Typography fontWeight={700}>
-                      Now redirecting to payment{countdown > 0 ? ` in ${countdown}…` : "…"}
-                    </Typography>
-                  </Stack>
-                  <Button variant="contained" size="large" onClick={() => window.location.assign(paymentUrl)}>
-                    Pay now
-                  </Button>
-                  <Typography variant="body2" color="text.secondary">
-                    If payment fails, log in later to pay.
+                // One clear line, then straight to the gateway.
+                <Stack direction="row" spacing={1.25} alignItems="center" sx={{ maxWidth: 560 }}>
+                  <CircularProgress size={20} sx={{ flexShrink: 0 }} />
+                  <Typography variant="h6" fontWeight={700}>
+                    Your membership registration is complete. Now redirecting to the payment page…
                   </Typography>
                 </Stack>
               ) : (
                 <>
-                  <Typography variant="body2" color="text.secondary">
-                    Need to make a change now? Contact the society with your reference number.
+                  <Typography variant="h5" fontWeight="bold">
+                    Registration complete!
                   </Typography>
+                  {applicationRef && (
+                    <Box sx={{ my: 1 }}>
+                      <Typography variant="body2" color="text.secondary">
+                        Your reference number
+                      </Typography>
+                      <Stack direction="row" spacing={1} alignItems="center" justifyContent="center">
+                        <Typography sx={{ fontSize: 30, fontWeight: 900, letterSpacing: 1 }}>{applicationRef}</Typography>
+                        <IconButton
+                          aria-label="Copy reference number"
+                          onClick={() => navigator.clipboard?.writeText(applicationRef).catch(() => {})}
+                        >
+                          <ContentCopyRounded />
+                        </IconButton>
+                      </Stack>
+                      <Typography variant="body2" color="text.secondary">
+                        Keep this number for reference.
+                      </Typography>
+                    </Box>
+                  )}
                   <Button component={Link} href="/track" variant="outlined" sx={{ mt: 1 }}>
                     Track your application
                   </Button>
