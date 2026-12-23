@@ -144,7 +144,11 @@ export default function ActivityPage() {
             ) : undefined
           }
         >
-          {keep ? `${keep.label} entries are kept for ${keepText(keep.keepDays)}.` : `Kept from ${keepText(ACTIVITY_CATEGORIES[0].keepDays)} (logins) to ${keepText(ACTIVITY_CATEGORIES[ACTIVITY_CATEGORIES.length - 1].keepDays)} (accounting).`}
+          {keep
+            ? keep.keepDays === null
+              ? `${keep.label} entries are kept forever.`
+              : `${keep.label} entries are kept for ${keepText(keep.keepDays)}.`
+            : "Logins are kept for 1 year; payments and accounting forever."}
         </ListFooter>
       </ListCard>
     </PageGate>

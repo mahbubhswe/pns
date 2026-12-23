@@ -114,6 +114,7 @@ let lastCleanup = 0;
 export async function cleanupActivity(now = Date.now()): Promise<number> {
   let removed = 0;
   for (const c of ACTIVITY_CATEGORIES) {
+    if (c.keepDays === null) continue; // kept forever
     const res = await prisma.activityLog.deleteMany({ where: { category: c.key, createdAt: { lt: new Date(now - c.keepDays * DAY) } } });
     removed += res.count;
   }
