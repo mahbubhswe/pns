@@ -49,7 +49,7 @@ export default function LoginForm({ site = DEFAULT_SITE_SETTINGS.site, toPayment
         password: password.trim(),
       });
       if (!res?.ok) throw new Error("Login failed");
-      setToast({ open: true, msg: toPayment ? "Logged in. Taking you back to your payment…" : "Login successful", sev: "success" });
+      setToast({ open: true, msg: toPayment ? "Logged in. Back to your payment…" : "Login successful", sev: "success" });
       // Hard navigation so the new cookie is sent with the next request.
       // /auth/login?next=/pay/… returns to that page (same-site paths only).
       const next = new URLSearchParams(window.location.search).get("next") ?? "";
@@ -74,7 +74,7 @@ export default function LoginForm({ site = DEFAULT_SITE_SETTINGS.site, toPayment
           <Stack spacing={2.25}>
             {toPayment && (
               <Alert severity="info">
-                Log in to continue to your payment. Use the email and password from your membership application; you will come straight back to the payment page.
+                Log in to continue to your payment.
               </Alert>
             )}
             <TextField

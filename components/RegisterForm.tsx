@@ -701,7 +701,7 @@ export default function PnsMembershipForm({
             >
               <CheckCircleOutlineIcon color="success" sx={{ fontSize: 56 }} />
               <Typography variant="h5" fontWeight="bold">
-                Your membership registration is complete
+                Registration complete
               </Typography>
               {applicationRef && (
                 <Box sx={{ my: 1 }}>
@@ -718,7 +718,7 @@ export default function PnsMembershipForm({
                     </IconButton>
                   </Stack>
                   <Typography variant="body2" color="text.secondary">
-                    Please keep it and quote it in any query. It is also in your confirmation email.
+                    Keep this number.
                   </Typography>
                 </Box>
               )}
@@ -727,14 +727,14 @@ export default function PnsMembershipForm({
                   <Stack direction="row" spacing={1.25} alignItems="center">
                     <CircularProgress size={18} />
                     <Typography fontWeight={700}>
-                      Now taking you to the payment page{countdown > 0 ? ` in ${countdown}…` : "…"}
+                      Going to payment{countdown > 0 ? ` in ${countdown}…` : "…"}
                     </Typography>
                   </Stack>
                   <Button variant="contained" size="large" onClick={() => window.location.assign(paymentUrl)}>
-                    Go to payment now
+                    Pay now
                   </Button>
                   <Typography variant="body2" color="text.secondary">
-                    If the payment does not go through, your registration is still saved. Log in with your email and password and pay from your profile, or use Track your application.
+                    Payment failed? Log in later and pay.
                   </Typography>
                 </Stack>
               ) : (

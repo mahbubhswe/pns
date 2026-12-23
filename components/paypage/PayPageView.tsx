@@ -155,14 +155,13 @@ export default function PayPageView({ page, payer, ...chrome }: PublicChrome & {
             {/* Not logged in: say why they must log in and what happens next. */}
             {!payer && !closed && (
               <Alert severity="info" icon={<LockRounded fontSize="inherit" />} sx={{ mb: 2.5 }}>
-                <strong>For PNS members.</strong> Log in with the email and password from your membership application. You will come straight back here to pay.
+                Members only. Log in to pay.
                 {chrome.registrationOpen && (
                   <>
-                    {" "}Not a member yet?{" "}
+                    {" "}Not a member?{" "}
                     <Box component={Link} href="/auth/register" sx={{ color: "inherit", fontWeight: 700 }}>
-                      Apply for membership
+                      Apply
                     </Box>
-                    .
                   </>
                 )}
               </Alert>
