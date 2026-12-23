@@ -62,6 +62,8 @@ import type { ImportMembersResponse, MemberDto as Member, MembersListResponse as
 /** Columns of the member import template, in order. */
 const IMPORT_COLUMNS: Array<{ key: string; header: string; example: string; aliases: string[] }> = [
   { key: "pnsId", header: "PNS ID", example: "P00001", aliases: ["pnsid", "memberid", "membershipid", "id"] },
+  // Associates: the plot owner's PNS ID ("sl" in the society's own sheet).
+  { key: "ownerPnsId", header: "Owner PNS ID", example: "", aliases: ["ownerpnsid", "plotownerpnsid", "sl"] },
   { key: "name", header: "Name", example: "Md. Abdur Rahman", aliases: ["name", "nameenglish", "ownername", "membername"] },
   { key: "nameBangla", header: "Name (Bangla)", example: "মো. আব্দুর রহমান", aliases: ["namebangla", "banglaname", "ownernamebangla"] },
   { key: "phone", header: "Phone", example: "01711000000", aliases: ["phone", "mobile", "contact", "contactnumber"] },
@@ -72,6 +74,7 @@ const IMPORT_COLUMNS: Array<{ key: string; header: string; example: string; alia
   { key: "road", header: "Road", example: "12", aliases: ["road", "roadnumber"] },
   { key: "plot", header: "Plot", example: "34", aliases: ["plot", "plotnumber", "plotno"] },
   { key: "plotSize", header: "Plot Size (Katha)", example: "5", aliases: ["plotsize", "plotsizekatha", "size", "katha"] },
+  { key: "numberOfOwners", header: "Number of Owners", example: "1", aliases: ["numberofowners", "owners", "noofowners", "ownercount"] },
   { key: "address", header: "Address", example: "House 1, Road 2, Dhaka", aliases: ["address", "presentaddress"] },
   { key: "membershipType", header: "Type", example: "General", aliases: ["type", "membershiptype"] },
   { key: "status", header: "Status", example: "active", aliases: ["status"] },
@@ -80,6 +83,7 @@ const IMPORT_COLUMNS: Array<{ key: string; header: string; example: string; alia
   { key: "proofFile", header: "Ownership Proof File", example: "P00001-proof.pdf", aliases: ["ownershipprooffile", "prooffile", "ownershipproof", "proof"] },
   { key: "photoFile", header: "Owner Photo", example: "P00001-photo.jpg", aliases: ["ownerphoto", "photo", "photofile", "picture"] },
   { key: "nidFile", header: "Owner NID", example: "P00001-nid.jpg", aliases: ["ownernid", "nidfile", "nidphoto", "nidcard", "nidcopy"] },
+  { key: "nocFile", header: "Owner NOC", example: "", aliases: ["ownernoc", "noc", "nocfile"] },
 ];
 
 /** Template columns that name a document, and which document each one is. */
@@ -87,7 +91,12 @@ const DOC_COLUMNS: Array<{ key: string; kind: MemberDocumentKind }> = [
   { key: "proofFile", kind: "proof" },
   { key: "photoFile", kind: "photo" },
   { key: "nidFile", kind: "nid" },
+  { key: "nocFile", kind: "noc" },
 ];
+/** A document cell that holds a link (Google Drive) rather than a file name. */
+const isLink = (v: string) => /^https?:\/\//i.test(v.trim());
+/** How many Drive downloads run at once. */
+const LINK_WORKERS = 4;
 const SHEET = /\.(xlsx|xls|csv)$/i;
 /** "/uploads/x/NID.jpg" or "C:\\docs\\NID.jpg" → "nid.jpg". */
 const baseName = (v: string) => v.trim().split(/[\\/]/).pop()!.toLowerCase();
@@ -136,6 +145,8 @@ const CSV_FIELDS: Array<{ key: keyof Member; label: string }> = [
   { key: "ownershipProofFile", label: "Ownership Proof File" },
   { key: "ownerPhoto", label: "Owner Photo" },
   { key: "nidFile", label: "Owner NID" },
+  { key: "nocFile", label: "Owner NOC" },
+  { key: "numberOfOwners", label: "Number of Owners" },
   { key: "occupation", label: "Current Occupation" },
   { key: "paymentMethod", label: "Payment Method" },
   { key: "bkashTransactionId", label: "bKash Txn ID" },
@@ -180,12 +191,12 @@ const isUnpaid = (m: Member) => m.paymentStatus !== "PAID";
  * (by PNS ID) and which document. Null when the name doesn't say both.
  */
 function parseDocName(name: string): { pnsId: string; kind: MemberDocumentKind } | null {
-  const m = name.replace(/\.[^.]+$/, "").match(/^\s*(P(?:NS)?-?\d{1,6})(-\d+)?[\s._-]*(photo|picture|pic|proof|ownership|khatian|mutation|nid)/i);
+  const m = name.replace(/\.[^.]+$/, "").match(/^\s*(P(?:NS)?-?\d{1,6})(-\d+)?[\s._-]*(photo|picture|pic|proof|ownership|khatian|mutation|nid|noc)/i);
   if (!m) return null;
   const base = normalizePnsId(m[1]);
   if (!base) return null;
   const word = m[3].toLowerCase();
-  const kind: MemberDocumentKind = word === "nid" ? "nid" : /^(photo|picture|pic)$/.test(word) ? "photo" : "proof";
+  const kind: MemberDocumentKind = word === "nid" ? "nid" : word === "noc" ? "noc" : /^(photo|picture|pic)$/.test(word) ? "photo" : "proof";
   return { pnsId: `${base}${m[2] ?? ""}`, kind };
 }
 
@@ -385,30 +396,36 @@ function MembershipView() {
         return;
       }
 
-      // Match the file names in the sheet to the picked files (by name, with or without the extension).
+      // Documents: a Google Drive link is fetched by the server; a file name is matched to the picked files.
       const byName = new Map<string, File>();
       for (const f of docs) {
         byName.set(f.name.toLowerCase(), f);
         if (!byName.has(stem(f.name.toLowerCase()))) byName.set(stem(f.name.toLowerCase()), f);
       }
-      const wanted: Array<{ index: number; kind: MemberDocumentKind; file: File | null; name: string }> = [];
+      type Want = { index: number; kind: MemberDocumentKind; name: string; file: File | null; url: string | null };
+      const wanted: Want[] = [];
       parsed.forEach((r, index) =>
         DOC_COLUMNS.forEach(c => {
-          if (!r[c.key]) return;
-          const name = baseName(r[c.key]);
-          wanted.push({ index, kind: c.kind, name, file: byName.get(name) ?? byName.get(stem(name)) ?? null });
+          const v = r[c.key];
+          if (!v) return;
+          if (isLink(v)) return wanted.push({ index, kind: c.kind, name: c.kind, file: null, url: v.trim() });
+          const name = baseName(v);
+          wanted.push({ index, kind: c.kind, name, url: null, file: byName.get(name) ?? byName.get(stem(name)) ?? null });
         })
       );
-      const missing = wanted.filter(w => !w.file).map(w => `Row ${w.index + 2}: ${w.name} was not selected`);
+      const missing = wanted.filter(w => !w.url && !w.file).map(w => `Row ${w.index + 2}: ${w.name} was not selected`);
       const badPhoto = wanted.filter(w => w.file && w.kind === "photo" && !w.file.type.startsWith("image/")).map(w => `Row ${w.index + 2}: ${w.name} is not an image`);
-      const attach = wanted.filter(w => w.file && !(w.kind === "photo" && !w.file.type.startsWith("image/")));
+      const attach = wanted.filter(w => w.url || (w.file && !(w.kind === "photo" && !w.file.type.startsWith("image/"))));
+      const links = attach.filter(w => w.url).length;
 
       const ok = await Swal.fire({
         icon: "question",
         title: `Import ${parsed.length} member${parsed.length === 1 ? "" : "s"}?`,
         html:
-          `<p>Rows whose PNS ID or email already exists are skipped, so re-importing the same file is safe.</p>` +
-          (wanted.length ? `<p><b>${attach.length} of ${wanted.length}</b> documents will be attached.</p>${list([...missing, ...badPhoto])}` : ""),
+          `<p>Rows whose PNS ID already exists are skipped, so re-importing the same file is safe.</p>` +
+          (wanted.length ? `<p><b>${attach.length} of ${wanted.length}</b> documents will be attached.</p>` : "") +
+          (links ? `<p>${links} come from Google Drive links: the files must be shared as <b>Anyone with the link</b>. Keep this tab open until it finishes.</p>` : "") +
+          list([...missing, ...badPhoto]),
         showCancelButton: true,
         confirmButtonText: "Import",
       });
@@ -426,18 +443,29 @@ function MembershipView() {
       const failed: string[] = [];
       if (jobs.length) {
         Swal.fire({ title: "Attaching documents…", html: `0 / ${jobs.length}`, allowOutsideClick: false, didOpen: () => Swal.showLoading() });
-        for (const [i, job] of jobs.entries()) {
-          try {
-            const fd = new FormData();
-            fd.append("kind", job.kind);
-            fd.append("file", await shrinkImage(job.file!));
-            await apiPostForm(`/api/memberships/${job.id}/documents`, fd);
-          } catch (err) {
-            failed.push(`Row ${job.index + 2}: ${job.name}: ${errorMessage(err, "upload failed")}`);
+        let done = 0;
+        let next = 0;
+        const label = (j: (typeof jobs)[number]) => `Row ${j.index + 2}: ${j.url ? `${MEMBER_DOCUMENTS[j.kind].label} link` : j.name}`;
+        const work = async () => {
+          while (next < jobs.length) {
+            const job = jobs[next++];
+            try {
+              if (job.url) await postJSON(`/api/memberships/${job.id}/documents/link`, { kind: job.kind, url: job.url });
+              else {
+                const fd = new FormData();
+                fd.append("kind", job.kind);
+                fd.append("file", await shrinkImage(job.file!));
+                await apiPostForm(`/api/memberships/${job.id}/documents`, fd);
+              }
+            } catch (err) {
+              failed.push(`${label(job)}: ${errorMessage(err, "upload failed")}`);
+            }
+            done += 1;
+            const box = Swal.getHtmlContainer();
+            if (box) box.textContent = `${done} / ${jobs.length}`;
           }
-          const box = Swal.getHtmlContainer();
-          if (box) box.textContent = `${i + 1} / ${jobs.length}`;
-        }
+        };
+        await Promise.all(Array.from({ length: Math.min(LINK_WORKERS, jobs.length) }, work));
       }
       await mutate();
 

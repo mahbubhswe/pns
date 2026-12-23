@@ -64,6 +64,7 @@ export interface ApplicationData {
   roadNumber: string;
   plotNumber: string;
   plotSize: string;
+  numberOfOwners?: number;
   ownershipProofType: string;
   ownerNameEnglish: string;
   ownerNameBangla: string;
@@ -134,6 +135,12 @@ const ApplicationPDF: React.FC<ApplicationPDFProps> = ({ data }) => (
           <Text style={styles.label}>Plot Size:</Text>
           <Text style={styles.value}>{data.plotSize} Katha</Text>
         </View>
+        {data.numberOfOwners ? (
+          <View style={styles.field}>
+            <Text style={styles.label}>Number of Owners:</Text>
+            <Text style={styles.value}>{String(data.numberOfOwners)}</Text>
+          </View>
+        ) : null}
         <View style={styles.field}>
           <Text style={styles.label}>Ownership Proof Type:</Text>
           <Text style={styles.value}>{data.ownershipProofType}</Text>

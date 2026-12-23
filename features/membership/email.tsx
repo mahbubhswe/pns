@@ -22,6 +22,7 @@ function toApplicationData(user: User): ApplicationData {
     roadNumber: user.roadNumber,
     plotNumber: user.plotNumber,
     plotSize: user.plotSize,
+    numberOfOwners: user.numberOfOwners,
     ownershipProofType: user.ownershipProofType,
     ownerNameEnglish: user.ownerNameEnglish,
     ownerNameBangla: user.ownerNameBangla,

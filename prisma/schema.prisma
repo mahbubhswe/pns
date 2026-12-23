@@ -78,10 +78,14 @@ model User {
   plotNumber   String
   plotSize     String
   plotId       String @unique @default(cuid())
+  /// How many people own the plot. More than one (or an associate member) needs a NOC.
+  numberOfOwners Int @default(1)
 
   // Ownership proof
   ownershipProofType OwnershipProofType
   ownershipProofFile String? // store file path/URL
+  /// No-objection certificate from the other owner(s); private like the ownership proof.
+  nocFile            String?
 
   // Owner info
   ownerNameEnglish String

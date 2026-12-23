@@ -7,7 +7,7 @@ import type { MemberMutationResponse } from "@/types/api";
 
 type Params = { id: string };
 
-/** Staff: upload a member's photo, ownership proof or NID (e.g. for members imported from the old list). */
+/** Staff: upload a member's photo, ownership proof, NID or NOC (e.g. for members imported from the old list). */
 export const POST = route<Params>(async (req, { params }) => {
   await requirePermission(req, "members.manage");
   const id = parseIdParam(params.id);
@@ -20,7 +20,7 @@ export const POST = route<Params>(async (req, { params }) => {
   const url =
     kind === "photo"
       ? await persistUpload(file, { label: "ownerPhoto" })
-      : await persistPrivateUpload(file, { label: kind === "nid" ? "nid" : "ownershipProof" });
+      : await persistPrivateUpload(file, { label: kind === "proof" ? "ownershipProof" : kind });
   const member = await setMemberDocument(id, kind, url);
   const body: MemberMutationResponse = { ok: true, member: toMemberDto(member) };
   return json(body);

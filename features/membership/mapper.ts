@@ -17,6 +17,7 @@ export function toMemberDto(user: User): MemberDto {
     roadNumber: user.roadNumber,
     plotNumber: user.plotNumber,
     plotSize: user.plotSize,
+    numberOfOwners: user.numberOfOwners,
     ownershipProofType: user.ownershipProofType,
     // Personal documents: our checked link, never the storage URL.
     ownershipProofFile: user.ownershipProofFile ? memberFilePath(user.id, "proof") : null,
@@ -30,6 +31,7 @@ export function toMemberDto(user: User): MemberDto {
     email: user.email,
     ownerPhoto: user.ownerPhoto ?? null,
     nidFile: user.nidFile ? memberFilePath(user.id, "nid") : null,
+    nocFile: user.nocFile ? memberFilePath(user.id, "noc") : null,
     paymentMethod: user.paymentMethod,
     bkashTransactionId: user.bkashTransactionId ?? null,
     bkashAccountNumber: user.bkashAccountNumber ?? null,

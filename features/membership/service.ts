@@ -5,7 +5,7 @@ import type { Prisma, User } from "@/lib/generated/prisma";
 import { BCRYPT_ROUNDS } from "@/lib/config/constants";
 import { ApiError } from "@/lib/server/http/errors";
 import { env } from "@/lib/config/env";
-import { GENERAL_PNS_ID, MEMBERSHIP_FEE_DEFAULT, formatApplicationRef, formatPnsId, memberStatusFromUi, normalizePnsId, MEMBER_DOCUMENTS, PRIVATE_MEMBER_FILES, type MemberDocumentKind, type PrivateMemberFile } from "@/lib/shared/membership";
+import { GENERAL_PNS_ID, MAX_OWNERS, MEMBERSHIP_FEE_DEFAULT, formatApplicationRef, formatPnsId, memberStatusFromUi, normalizePnsId, MEMBER_DOCUMENTS, PRIVATE_MEMBER_FILES, type MemberDocumentKind, type PrivateMemberFile } from "@/lib/shared/membership";
 import type { MembershipStats } from "@/types/api";
 import type {
   ImportMemberRow,
@@ -17,6 +17,7 @@ import type {
 
 /** URLs of the documents uploaded alongside a registration. */
 export type RegistrationFiles = {
+  nocFile: string | null;
   ownershipProofFile: string | null;
   ownerPhoto: string | null;
   nidFile: string | null;
@@ -56,8 +57,10 @@ export async function registerMember(
       roadNumber: input.roadNumber,
       plotNumber: input.plotNumber,
       plotSize: input.plotSize,
+      numberOfOwners: input.numberOfOwners,
       ownershipProofType: input.ownershipProofType,
       ownershipProofFile: files.ownershipProofFile,
+      nocFile: files.nocFile,
       ownerNameEnglish: input.ownerNameEnglish,
       ownerNameBangla: input.ownerNameBangla || input.ownerNameEnglish,
       contactNumber: input.contactNumber,
@@ -184,21 +187,41 @@ export type ImportResult = {
   skipped: Array<{ row: number; reason: string }>;
 };
 
-/** Excel stores dates as day counts since 1899-12-30; accept those and normal date strings. */
+/**
+ * Excel stores dates as day counts since 1899-12-30; also accept day/month/year
+ * as written in Bangladesh ("22/06/2025", "9/5/2025") and ISO dates.
+ */
 function parseJoined(value: string | number | undefined): Date | undefined {
   if (value === undefined || value === "") return undefined;
-  const d = typeof value === "number" || /^\d+(\.\d+)?$/.test(String(value))
-    ? new Date(Math.round((Number(value) - 25569) * 86400 * 1000))
-    : new Date(value);
+  const text = String(value).trim();
+  let d: Date;
+  if (typeof value === "number" || /^\d+(\.\d+)?$/.test(text)) d = new Date(Math.round((Number(value) - 25569) * 86400 * 1000));
+  else {
+    const dmy = text.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+    d = dmy ? new Date(Date.UTC(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]))) : new Date(text);
+    if (dmy && d.getUTCDate() !== Number(dmy[1])) return undefined; // e.g. 31/02
+  }
   return Number.isNaN(d.getTime()) ? undefined : d;
 }
+
+/** Excel drops the leading 0 of a mobile number: 1714178965 → 01714178965. */
+function importPhone(value: string | undefined): string {
+  const digits = (value ?? "").replace(/[^\d+]/g, "");
+  return /^1\d{9}$/.test(digits) ? `0${digits}` : (value ?? "").trim();
+}
+
+/** "10 Katha" → "10" (the site adds the unit). */
+const importPlotSize = (value: string | undefined) => (value ?? "").replace(/\s*kat+ha\s*$/i, "").trim();
 
 /**
  * Bulk-import the existing member list from a spreadsheet (template on the
  * Members page). Rows are skipped, not failed, when the name is missing or
- * the PNS ID / email already exists, so the same file can be re-imported.
- * Missing columns are stored as "NA"; imported members get a random password
- * (they can't log in until a password is set for them).
+ * the PNS ID already exists (or, without a PNS ID, the email does), so the
+ * same file can be re-imported. A member whose email another member already
+ * has (an associate often shares the owner's) is still imported; they log in
+ * with their application number. Missing columns are stored as "NA";
+ * imported members get a random password (they can't log in until a password
+ * is set for them).
  */
 export async function importMembers(rows: ImportMemberRow[]): Promise<ImportResult> {
   const result: ImportResult = { created: 0, rows: [], skipped: [] };
@@ -209,34 +232,42 @@ export async function importMembers(rows: ImportMemberRow[]): Promise<ImportResu
       result.skipped.push({ row: line, reason: "Name is empty" });
       continue;
     }
-    const pnsId = row.pnsId?.trim() || null;
+    const pnsId = row.pnsId?.trim().toUpperCase() || null;
     if (pnsId && (await prisma.user.findUnique({ where: { pnsId }, select: { id: true } }))) {
       result.skipped.push({ row: line, reason: `PNS ID ${pnsId} already exists` });
       continue;
     }
     const email = row.email?.trim() || null;
-    if (email && (await memberEmailTaken(email))) {
+    const emailTaken = Boolean(email && (await memberEmailTaken(email)));
+    if (emailTaken && !pnsId) {
       result.skipped.push({ row: line, reason: `Email ${email} already exists` });
       continue;
     }
+    const associate = /assoc/i.test(row.membershipType || "");
+    const owners = Number.parseInt(row.numberOfOwners || "", 10);
     const joinedAt = parseJoined(row.joinedAt);
+    const loginEmail = email || `imported+${randomUUID()}@example.com`;
     const user = await prisma.user.create({
       data: {
         pnsId,
-        membershipType: /assoc/i.test(row.membershipType || "") ? "ASSOCIATE" : "GENERAL",
+        membershipType: associate ? "ASSOCIATE" : "GENERAL",
+        // The plot owner's PNS ID, when the sheet gives one that looks like it.
+        ownerPnsId: associate ? normalizePnsId(row.ownerPnsId) : null,
         sectorNumber: row.sector || "NA",
         roadNumber: row.road || "NA",
         plotNumber: row.plot || "NA",
-        plotSize: row.plotSize || "NA",
+        plotSize: importPlotSize(row.plotSize) || "NA",
+        numberOfOwners: Number.isFinite(owners) && owners >= 1 && owners <= MAX_OWNERS ? owners : 1,
         ownershipProofType: "LD_TAX_RECEIPT",
         ownerNameEnglish: name,
         ownerNameBangla: row.nameBangla || name,
-        contactNumber: row.phone || "",
+        contactNumber: importPhone(row.phone),
         nidNumber: row.nid || "NA",
         occupation: row.occupation || null,
         presentAddress: row.address || "NA",
         permanentAddress: row.address || "NA",
-        ...memberEmail(email || `imported+${randomUUID()}@example.com`),
+        // A shared email is kept, but not as a unique login.
+        ...(emailTaken ? { email: loginEmail, emailUnique: null } : memberEmail(loginEmail)),
         password: await bcrypt.hash(randomUUID(), BCRYPT_ROUNDS),
         paymentMethod: "BKASH",
         paymentStatus: "PAID",
@@ -257,7 +288,7 @@ const lastTenDigits = (v: string) => v.replace(/\D/g, "").slice(-10);
 
 /** Where a member's personal document is stored (null when there is none). */
 export async function getMemberFileUrl(id: number, kind: PrivateMemberFile): Promise<string | null> {
-  const user = await prisma.user.findUnique({ where: { id }, select: { ownershipProofFile: true, nidFile: true, paymentReceipt: true } });
+  const user = await prisma.user.findUnique({ where: { id }, select: { ownershipProofFile: true, nidFile: true, nocFile: true, paymentReceipt: true } });
   return user?.[PRIVATE_MEMBER_FILES[kind]] ?? null;
 }
 

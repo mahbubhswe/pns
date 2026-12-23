@@ -328,6 +328,7 @@ export default function MemberDetailPage() {
               <Group title="Plot" divided>
                 <Field label="Location">{plotOf(p)}</Field>
                 <Field label="Size">{p.plotSize && p.plotSize !== "NA" ? `${p.plotSize} katha` : "—"}</Field>
+                <Field label="Owners">{p.numberOfOwners}</Field>
                 <Field label="Ownership proof">{PROOF[p.ownershipProofType] || p.ownershipProofType}</Field>
               </Group>
 
@@ -392,6 +393,7 @@ export default function MemberDetailPage() {
                     ["photo", "Photo", p.ownerPhoto],
                     ["proof", PROOF[p.ownershipProofType] || "Ownership proof", p.ownershipProofFile],
                     ["nid", "NID card", p.nidFile],
+                    ["noc", "NOC", p.nocFile],
                   ] as Array<[MemberDocumentKind, string, string | null]>
                 ).map(([kind, label, url]) => (
                   <DocRow

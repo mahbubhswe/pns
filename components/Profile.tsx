@@ -250,6 +250,7 @@ export default function Profile({
                     <KV label="Road" value={p.roadNumber} />
                     <KV label="Plot" value={p.plotNumber} />
                     <KV label="Size" value={p.plotSize} />
+                    <KV label="Owners" value={String(p.numberOfOwners)} />
                     <KV
                       label={p.ownershipProofType || "Document"}
                       value={

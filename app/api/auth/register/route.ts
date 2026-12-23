@@ -19,6 +19,7 @@ import { registerMember, registerMemberSchema } from "@/features/membership";
 import { getActiveGateway, startPayment } from "@/features/payment";
 import { getSettings } from "@/features/settings";
 import { feeForPaymentMethod } from "@/lib/shared/settings";
+import { nocRequired } from "@/lib/shared/membership";
 import type { RegisterMemberResponse } from "@/types/api";
 
 const CORS_METHODS = ["POST", "OPTIONS"];
@@ -59,8 +60,10 @@ export const POST = route(
       ownershipProofFile: await persistOptional(files, "ownershipProofFile", "ownershipProof", isImageOrPdfMime, true),
       ownerPhoto: await persistOptional(files, "ownerPhoto", "ownerPhoto", isImageOrPdfMime),
       nidFile: await persistOptional(files, "nidFile", "nid", isImageOrPdfMime, true),
+      nocFile: await persistOptional(files, "nocFile", "noc", isImageOrPdfMime, true),
     };
     if (!uploaded.nidFile) throw ApiError.badRequest("Please upload a photo of your NID card.");
+    if (nocRequired(input.membershipType, input.numberOfOwners) && !uploaded.nocFile) throw ApiError.badRequest("Please upload the NOC.");
 
     const membershipFee = feeForPaymentMethod(settings, "ONLINE", input.membershipType);
     const user = await registerMember(input, uploaded, membershipFee);

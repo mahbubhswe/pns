@@ -54,6 +54,10 @@ export type MemberDto = {
   ownerNameBangla: string;
   contactNumber: string;
   nidNumber: string;
+  /** How many people own the plot. */
+  numberOfOwners: number;
+  /** Checked link to the NOC (associates, or plots with more than one owner). */
+  nocFile: string | null;
   /** Current occupation (last position held if retired). */
   occupation: string | null;
   presentAddress: string;

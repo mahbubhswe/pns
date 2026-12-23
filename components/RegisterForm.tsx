@@ -43,7 +43,7 @@ import ImageIcon from "@mui/icons-material/Image";
 import axios from "axios";
 import ContentCopyRounded from "@mui/icons-material/ContentCopyRounded";
 import ApplicationReview, { FileThumb, type ReviewSection } from "@/components/register/ApplicationReview";
-import { MEMBER_TYPE_LABELS, OWNER_RELATIONS, isValidNid, normalizePnsId, type MemberType } from "@/lib/shared/membership";
+import { MAX_OWNERS, MEMBER_TYPE_LABELS, OWNER_RELATIONS, isValidNid, nocRequired, normalizePnsId, type MemberType } from "@/lib/shared/membership";
 import { shrinkImage, tooBigMessage } from "@/components/register/shrink";
 import { DEFAULT_SITE_SETTINGS, visibleHomeSections, type SiteSettings } from "@/lib/shared/settings";
 import PublicHeader from "@/components/PublicHeader";
@@ -63,10 +63,13 @@ type FormState = {
   roadNumber: string;
   plotNumber: string;
   plotSize: string;
+  numberOfOwners: string;
 
   // Ownership proof
   ownershipProofType: "MUTATION_PAPER" | "BDS_KHATIAN";
   ownershipProofFile: File | null;
+  /** No-objection certificate: associates, or plots with more than one owner. */
+  nocFile: File | null;
 
   // Owner info
   ownerNameEnglish: string;
@@ -95,8 +98,10 @@ const initialState: FormState = {
   roadNumber: "",
   plotNumber: "",
   plotSize: "",
+  numberOfOwners: "1",
   ownershipProofType: "BDS_KHATIAN",
   ownershipProofFile: null,
+  nocFile: null,
   ownerNameEnglish: "",
   ownerNameBangla: "",
   contactNumber: "",
@@ -199,6 +204,8 @@ const LABELS: Record<Key, string> = {
   plotSize: "Plot size",
   ownershipProofType: "Document type",
   ownershipProofFile: "Ownership proof file",
+  numberOfOwners: "Number of owners",
+  nocFile: "NOC",
   ownerNameEnglish: "Owner name (English)",
   ownerNameBangla: "Owner name (Bangla)",
   contactNumber: "Contact number",
@@ -220,6 +227,17 @@ function validateField(key: Key, v: FormState): string | undefined {
     case "ownerPnsId":
       if (v.membershipType === "ASSOCIATE" && !nonEmpty(v[key])) return `${LABELS[key]} is required`;
       if (key === "ownerPnsId" && v.membershipType === "ASSOCIATE" && !normalizePnsId(v.ownerPnsId)) return "Enter it like P00012";
+      return;
+    case "numberOfOwners": {
+      const n = Number(v.numberOfOwners);
+      if (!Number.isInteger(n) || n < 1 || n > MAX_OWNERS) return `Enter a number from 1 to ${MAX_OWNERS}`;
+      return;
+    }
+    case "nocFile":
+      if (!nocRequired(v.membershipType, Number(v.numberOfOwners) || 1)) return;
+      if (!v.nocFile) return "The NOC is required";
+      if (!validateSize(v.nocFile)) return "NOC must be within 10MB";
+      if (!isImage(v.nocFile) && !isPdf(v.nocFile)) return "NOC must be an image or PDF file";
       return;
     case "nidFile":
       if (!v.nidFile) return "A photo of the NID card is required";
@@ -297,8 +315,10 @@ const ALL_KEYS: Key[] = [
   "roadNumber",
   "plotNumber",
   "plotSize",
+  "numberOfOwners",
   "ownershipProofType",
   "ownershipProofFile",
+  "nocFile",
   "ownerNameEnglish",
   "ownerNameBangla",
   "contactNumber",
@@ -339,6 +359,7 @@ export default function PnsMembershipForm({
   const [v, setV] = useState<FormState>(initialState);
   const FEE = FEES[v.membershipType]; // BDT
   const isAssociate = v.membershipType === "ASSOCIATE";
+  const needsNoc = nocRequired(v.membershipType, Number(v.numberOfOwners) || 1);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [applicationRef, setApplicationRef] = useState<string | null>(null);
   // After a successful submit: the payment page, opened after a 3-second pause so the message can be read.
@@ -419,6 +440,7 @@ export default function PnsMembershipForm({
     fd.append("roadNumber", data.roadNumber.trim());
     fd.append("plotNumber", data.plotNumber.trim());
     fd.append("plotSize", data.plotSize.trim());
+    fd.append("numberOfOwners", String(Number(data.numberOfOwners) || 1));
 
     fd.append("ownershipProofType", data.ownershipProofType);
     fd.append("ownerNameEnglish", data.ownerNameEnglish.trim());
@@ -435,6 +457,7 @@ export default function PnsMembershipForm({
       fd.append("ownershipProofFile", data.ownershipProofFile);
     if (data.ownerPhoto) fd.append("ownerPhoto", data.ownerPhoto);
     if (data.nidFile) fd.append("nidFile", data.nidFile);
+    if (data.nocFile && nocRequired(data.membershipType, Number(data.numberOfOwners) || 1)) fd.append("nocFile", data.nocFile);
 
     // Extras (the fee itself is decided server-side from site settings)
     fd.append("agreeDataUse", String(data.agreeDataUse));
@@ -477,14 +500,15 @@ export default function PnsMembershipForm({
     try {
       setSubmitting(true);
       // Photos are made smaller first: the host refuses requests over about 4.5 MB.
-      const [ownershipProofFile, ownerPhoto, nidFile] = await Promise.all([v.ownershipProofFile, v.ownerPhoto, v.nidFile].map(f => (f ? shrinkImage(f) : null)));
-      const tooBig = tooBigMessage([ownershipProofFile, ownerPhoto, nidFile]);
+      const noc = needsNoc ? v.nocFile : null;
+      const [ownershipProofFile, ownerPhoto, nidFile, nocFile] = await Promise.all([v.ownershipProofFile, v.ownerPhoto, v.nidFile, noc].map(f => (f ? shrinkImage(f) : null)));
+      const tooBig = tooBigMessage([ownershipProofFile, ownerPhoto, nidFile, nocFile]);
       if (tooBig) {
         setReviewOpen(false);
         setToast({ open: true, msg: tooBig, sev: "error" });
         return;
       }
-      const formData = toFormData({ ...v, ownershipProofFile, ownerPhoto, nidFile });
+      const formData = toFormData({ ...v, ownershipProofFile, ownerPhoto, nidFile, nocFile });
 
       const res = await axios.post("/api/auth/register", formData, {
         timeout: 60_000,
@@ -548,6 +572,7 @@ export default function PnsMembershipForm({
       rows: [
         ["Sector / Road / Plot", `${v.sectorNumber} / ${v.roadNumber} / ${v.plotNumber}`],
         ["Plot size", v.plotSize ? `${v.plotSize} Katha` : ""],
+        ["Number of owners", v.numberOfOwners],
         ["Ownership proof", PROOF_LABEL[v.ownershipProofType]],
       ],
     },
@@ -921,6 +946,21 @@ export default function PnsMembershipForm({
                       fullWidth
                     />
                   </Col>
+                  <Col>
+                    <TextField
+                      size="small"
+                      required
+                      label="Number of owners"
+                      type="number"
+                      inputProps={{ min: 1, max: MAX_OWNERS, step: 1 }}
+                      value={v.numberOfOwners}
+                      onChange={e => setField("numberOfOwners", e.target.value)}
+                      onBlur={() => markTouched("numberOfOwners")}
+                      error={!!showErr("numberOfOwners")}
+                      helperText={showErr("numberOfOwners") || (Number(v.numberOfOwners) > 1 ? "A NOC from the other owners is needed" : " ")}
+                      fullWidth
+                    />
+                  </Col>
                 </Row>
               </CardContent>
             </Box>
@@ -975,6 +1015,18 @@ export default function PnsMembershipForm({
                     />
                   </Box>
                 </Stack>
+                {needsNoc && (
+                  <Box sx={{ mt: 2 }}>
+                    <FilePicker
+                      required
+                      label="Upload NOC (PDF/JPG/PNG)"
+                      file={v.nocFile}
+                      onChange={f => setField("nocFile", f)}
+                      helper={isAssociate ? "No-objection certificate from the plot owner." : "No-objection certificate from the other owners."}
+                      errorText={showErr("nocFile")}
+                    />
+                  </Box>
+                )}
               </CardContent>
             </Box>
 
@@ -1243,6 +1295,7 @@ export default function PnsMembershipForm({
               { label: "Ownership proof", file: v.ownershipProofFile },
               { label: isAssociate ? "Applicant's photo" : "Owner's photo", file: v.ownerPhoto },
               { label: "NID", file: v.nidFile },
+              ...(needsNoc ? [{ label: "NOC", file: v.nocFile }] : []),
             ]}
           />
 

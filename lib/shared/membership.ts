@@ -62,6 +62,7 @@ export const MEMBER_DOCUMENTS = {
   photo: { field: "ownerPhoto", label: "Photo" },
   proof: { field: "ownershipProofFile", label: "Ownership proof" },
   nid: { field: "nidFile", label: "NID" },
+  noc: { field: "nocFile", label: "NOC" },
 } as const;
 export type MemberDocumentKind = keyof typeof MEMBER_DOCUMENTS;
 export const MEMBER_DOCUMENT_KINDS = Object.keys(MEMBER_DOCUMENTS) as MemberDocumentKind[];
@@ -74,10 +75,15 @@ export const MEMBER_DOCUMENT_KINDS = Object.keys(MEMBER_DOCUMENTS) as MemberDocu
 export const PRIVATE_MEMBER_FILES = {
   proof: "ownershipProofFile",
   nid: "nidFile",
+  noc: "nocFile",
   receipt: "paymentReceipt",
 } as const;
 export type PrivateMemberFile = keyof typeof PRIVATE_MEMBER_FILES;
 export const memberFilePath = (memberId: number, kind: PrivateMemberFile) => `/api/files/members/${memberId}/${kind}`;
+
+/** A NOC is needed from associate members, and from general members when the plot has more than one owner. */
+export const nocRequired = (membershipType: string, numberOfOwners: number) => membershipType === "ASSOCIATE" || numberOfOwners > 1;
+export const MAX_OWNERS = 20;
 
 export const OWNERSHIP_PROOF_TYPES = ["LD_TAX_RECEIPT", "MUTATION_PAPER", "BDS_KHATIAN"] as const;
 export type OwnershipProofType = (typeof OWNERSHIP_PROOF_TYPES)[number];

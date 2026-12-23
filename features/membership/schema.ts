@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MEMBER_TYPES, MEMBER_UI_STATUSES, OWNERSHIP_PROOF_TYPES, PAYMENT_METHODS, isValidNid, normalizePnsId, type MemberDocumentKind } from "@/lib/shared/membership";
+import { MAX_OWNERS, MEMBER_TYPES, MEMBER_UI_STATUSES, OWNERSHIP_PROOF_TYPES, PAYMENT_METHODS, isValidNid, normalizePnsId, type MemberDocumentKind } from "@/lib/shared/membership";
 
 const trimmed = z.string().trim();
 const optionalTrimmed = trimmed.transform(v => (v === "" ? null : v)).nullish();
@@ -19,6 +19,7 @@ export const registerMemberSchema = z
   roadNumber: trimmed.min(1, "Road number is required"),
   plotNumber: trimmed.min(1, "Plot number is required"),
   plotSize: trimmed.default(""),
+  numberOfOwners: z.coerce.number({ message: "Enter the number of owners" }).int("Enter a whole number").min(1, "At least 1 owner").max(MAX_OWNERS, `At most ${MAX_OWNERS} owners`).default(1),
   ownershipProofType: z.enum(OWNERSHIP_PROOF_TYPES).default("LD_TAX_RECEIPT"),
   ownerNameEnglish: trimmed.min(1, "Owner name (English) is required"),
   ownerNameBangla: trimmed.default(""),
@@ -80,6 +81,8 @@ export const importMemberRowSchema = z.object({
   phone: cell.optional(),
   nid: cell.optional(),
   occupation: cell.optional(),
+  ownerPnsId: cell.optional(),
+  numberOfOwners: cell.optional(),
   sector: cell.optional(),
   road: cell.optional(),
   plot: cell.optional(),
@@ -113,7 +116,10 @@ export const passwordLinkSchema = z.object({
 export type PasswordLinkInput = z.infer<typeof passwordLinkSchema>;
 
 /** Which document a staff upload replaces. */
-export const memberDocumentSchema = z.object({ kind: z.enum(["photo", "proof", "nid"] as const satisfies readonly MemberDocumentKind[]) });
+export const memberDocumentSchema = z.object({ kind: z.enum(["photo", "proof", "nid", "noc"] as const satisfies readonly MemberDocumentKind[]) });
+
+/** Staff: fetch a member's document from a shared link (Google Drive), e.g. while importing. */
+export const memberDocumentLinkSchema = memberDocumentSchema.extend({ url: z.string().trim().url("Not a link").max(500) });
 
 /** Public application lookup: the reference number plus the phone number used on the form. */
 export const trackApplicationSchema = z.object({
