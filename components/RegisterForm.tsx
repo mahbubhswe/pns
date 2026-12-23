@@ -701,7 +701,7 @@ export default function PnsMembershipForm({
             >
               <CheckCircleOutlineIcon color="success" sx={{ fontSize: 56 }} />
               <Typography variant="h5" fontWeight="bold">
-                Registration complete
+                Registration complete!
               </Typography>
               {applicationRef && (
                 <Box sx={{ my: 1 }}>
@@ -718,7 +718,7 @@ export default function PnsMembershipForm({
                     </IconButton>
                   </Stack>
                   <Typography variant="body2" color="text.secondary">
-                    Keep this number.
+                    Keep this number for reference.
                   </Typography>
                 </Box>
               )}
@@ -727,14 +727,14 @@ export default function PnsMembershipForm({
                   <Stack direction="row" spacing={1.25} alignItems="center">
                     <CircularProgress size={18} />
                     <Typography fontWeight={700}>
-                      Going to payment{countdown > 0 ? ` in ${countdown}…` : "…"}
+                      Now redirecting to payment{countdown > 0 ? ` in ${countdown}…` : "…"}
                     </Typography>
                   </Stack>
                   <Button variant="contained" size="large" onClick={() => window.location.assign(paymentUrl)}>
                     Pay now
                   </Button>
                   <Typography variant="body2" color="text.secondary">
-                    Payment failed? Log in later and pay.
+                    If payment fails, log in later to pay.
                   </Typography>
                 </Stack>
               ) : (

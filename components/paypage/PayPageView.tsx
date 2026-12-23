@@ -155,7 +155,7 @@ export default function PayPageView({ page, payer, ...chrome }: PublicChrome & {
             {/* Not logged in: say why they must log in and what happens next. */}
             {!payer && !closed && (
               <Alert severity="info" icon={<LockRounded fontSize="inherit" />} sx={{ mb: 2.5 }}>
-                Members only. Log in to pay.
+                This payment is for members. Please log in to pay.
                 {chrome.registrationOpen && (
                   <>
                     {" "}Not a member?{" "}
