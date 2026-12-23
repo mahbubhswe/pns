@@ -13,6 +13,7 @@ import { createCheckout, type ValidatedPayment } from "@/features/payment/moneyb
 import { formatPaymentRef, type PayField, type PayOption, type PayPageClosedReason } from "@/lib/shared/paypage";
 import type { PayerDto, MemberPaymentDto, MemberPaymentsResponse, PagePaymentDto, PayPageDto, PayPageStats, PublicPayPageDto } from "@/types/api";
 import type { SavePayPageInput, SubmitPayPageInput } from "./schema";
+import { getCardView } from "./card";
 
 /** Transaction ids of page payments start with this, so gateway callbacks can tell them from membership fees. */
 const TRAN_PREFIX = "PG";
@@ -465,31 +466,32 @@ export async function listMemberPayments(memberId: number): Promise<MemberPaymen
   });
   const rows = [...paid, ...open];
 
-  const payments: MemberPaymentDto[] = rows.map(x => ({
-    key: `page-${x.id}`,
-    kind: "page",
-    title: x.page.title,
-    detail:
-      (Array.isArray(x.items) ? (x.items as unknown as Item[]) : [])
-        .map(i => (i.qty > 1 ? `${i.label} × ${i.qty}` : i.label))
-        .join(", ") || null,
-    ref: x.ref ?? null,
-    amount: x.amount,
-    status: x.status,
-    channel: x.channel ?? null,
-    tranId: x.tranId ?? null,
-    date: (x.paidAt ?? x.createdAt).toISOString(),
-    cardUrl: cardUrlFor(x, Boolean(x.page.cardTemplateId)),
-    event: x.page.cardTemplateId
-      ? {
-          date: x.page.eventDate?.toISOString() ?? null,
-          venue: x.page.venue,
-          // Until the event day is over in Bangladesh (no date = still upcoming).
-          upcoming: !x.page.eventDate || dhakaDay(x.page.eventDate) >= dhakaDay(new Date()),
-        }
-      : null,
-    payUrl: x.status === "PAID" ? null : `/pay/${x.page.slug}`,
-  }));
+  const today = dhakaDay(new Date());
+  const payments: MemberPaymentDto[] = [];
+  for (const x of rows) {
+    const cardUrl = cardUrlFor(x, Boolean(x.page.cardTemplateId));
+    // Until the event day is over in Bangladesh (no date = still upcoming).
+    const upcoming = !x.page.eventDate || dhakaDay(x.page.eventDate) >= today;
+    payments.push({
+      key: `page-${x.id}`,
+      kind: "page",
+      title: x.page.title,
+      detail:
+        (Array.isArray(x.items) ? (x.items as unknown as Item[]) : [])
+          .map(i => (i.qty > 1 ? `${i.label} × ${i.qty}` : i.label))
+          .join(", ") || null,
+      ref: x.ref ?? null,
+      amount: x.amount,
+      status: x.status,
+      channel: x.channel ?? null,
+      tranId: x.tranId ?? null,
+      date: (x.paidAt ?? x.createdAt).toISOString(),
+      cardUrl,
+      event: x.page.cardTemplateId ? { date: x.page.eventDate?.toISOString() ?? null, venue: x.page.venue, upcoming } : null,
+      card: cardUrl && upcoming && x.cardToken ? await getCardView(x.cardToken) : null,
+      payUrl: x.status === "PAID" ? null : `/pay/${x.page.slug}`,
+    });
+  }
   payments.push({
     key: "membership",
     kind: "membership",
@@ -503,6 +505,7 @@ export async function listMemberPayments(memberId: number): Promise<MemberPaymen
     date: (user.paidAt ?? user.createdAt).toISOString(),
     cardUrl: null,
     event: null,
+    card: null,
     payUrl: null,
   });
   payments.sort((a, b) => b.date.localeCompare(a.date));

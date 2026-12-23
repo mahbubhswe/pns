@@ -12,6 +12,7 @@ import PrintRounded from "@mui/icons-material/PrintRounded";
 import CheckCircleRounded from "@mui/icons-material/CheckCircleRounded";
 import WarningAmberRounded from "@mui/icons-material/WarningAmberRounded";
 import CardCanvas from "@/components/card/CardCanvas";
+import { saveCardImage } from "@/components/card/saveCard";
 import { ApiClientError, apiDelete, apiGet, apiPost, errorMessage } from "@/lib/api";
 import type { CardViewDto, CheckinResponse } from "@/types/api";
 
@@ -23,21 +24,8 @@ export default function CardPage({ card, siteName }: { card: CardViewDto; siteNa
   const [error, setError] = useState("");
   const link = typeof window === "undefined" ? "" : `${window.location.origin}/card/${card.token}`;
 
-  function download() {
-    const el = canvas.current;
-    if (!el) return;
-    try {
-      el.toBlob(blob => {
-        if (!blob) return setError("Could not save the card. Use Print instead, or take a screenshot.");
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = `${card.ref || "card"}.png`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-      }, "image/png");
-    } catch {
-      setError("Could not save the card. Use Print instead, or take a screenshot.");
-    }
+  async function download() {
+    if (!(await saveCardImage(canvas.current, card.ref))) setError("Could not save the card. Use Print instead, or take a screenshot.");
   }
 
   return (

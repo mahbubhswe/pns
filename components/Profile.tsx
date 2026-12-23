@@ -33,6 +33,8 @@ import type { MemberPaymentDto, MemberPaymentsResponse, ProfileResponse, StartPa
 import NewsCard from "@/components/news/NewsCard";
 import ConfirmationNumberRounded from "@mui/icons-material/ConfirmationNumberRounded";
 import DownloadRounded from "@mui/icons-material/DownloadRounded";
+import CardCanvas from "@/components/card/CardCanvas";
+import { saveCardImage } from "@/components/card/saveCard";
 import { formatDate, formatDateTime, photoSrc } from "@/lib/format";
 
 // `statusCode` is the DB enum (APPROVED | PENDING | REJECTED)
@@ -309,13 +311,25 @@ const HERO_BUTTON = {
   "&:hover": { borderColor: "#fff", bgcolor: "rgba(255,255,255,.12)" },
 } as const;
 
-/** An upcoming event the member has paid for, with its entry card one tap away. */
+/** An upcoming event the member has paid for: the card itself, saved in one tap. */
 function EventCardBanner({ event: e }: { event: MemberPaymentDto }) {
+  const canvas = useRef<HTMLCanvasElement | null>(null);
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const card = e.card;
+
+  async function download() {
+    if (card && ready && (await saveCardImage(canvas.current, card.ref))) return;
+    // No preview (or the browser refused): the card page can still save or print it.
+    setFailed(true);
+    if (e.cardUrl) window.open(e.cardUrl, "_blank", "noreferrer");
+  }
+
   return (
     <Stack
-      direction={{ xs: "column", sm: "row" }}
-      spacing={{ xs: 1.75, sm: 2.5 }}
-      alignItems={{ xs: "stretch", sm: "center" }}
+      direction={{ xs: "column", md: "row" }}
+      spacing={{ xs: 2, md: 3 }}
+      alignItems={{ xs: "stretch", md: "center" }}
       sx={{
         p: { xs: 2, md: 2.5 },
         borderRadius: 3,
@@ -324,25 +338,52 @@ function EventCardBanner({ event: e }: { event: MemberPaymentDto }) {
         boxShadow: "0 10px 30px -12px rgba(0,0,0,.35)",
       }}
     >
-      <Stack direction="row" spacing={2} alignItems="center" sx={{ flex: 1, minWidth: 0 }}>
-        <Box sx={{ width: 48, height: 48, borderRadius: 2, flexShrink: 0, display: "grid", placeItems: "center", bgcolor: "rgba(255,255,255,.16)" }}>
-          <ConfirmationNumberRounded />
+      {card && (
+        <Box
+          component="a"
+          href={e.cardUrl ?? undefined}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`Open the card for ${e.title}`}
+          sx={{
+            display: "block",
+            width: { xs: "100%", md: 340 },
+            flexShrink: 0,
+            borderRadius: 2,
+            overflow: "hidden",
+            bgcolor: "rgba(255,255,255,.12)",
+            boxShadow: "0 12px 28px -10px rgba(0,0,0,.5)",
+            transition: "transform .2s",
+            "&:hover": { transform: "translateY(-2px)" },
+          }}
+        >
+          <CardCanvas template={card.template} data={card.data} qrText={`${window.location.origin}/card/${card.token}`} canvasRef={canvas} onReady={() => setReady(true)} />
         </Box>
+      )}
+      <Stack direction="row" spacing={2} alignItems="center" sx={{ flex: 1, minWidth: 0 }}>
+        {!card && (
+          <Box sx={{ width: 48, height: 48, borderRadius: 2, flexShrink: 0, display: "grid", placeItems: "center", bgcolor: "rgba(255,255,255,.16)" }}>
+            <ConfirmationNumberRounded />
+          </Box>
+        )}
         <Box sx={{ minWidth: 0 }}>
-          <Typography sx={{ fontWeight: 800, fontSize: { xs: 17, md: 19 }, lineHeight: 1.3, overflowWrap: "anywhere" }}>{e.title}</Typography>
-          <Typography variant="body2" sx={{ opacity: 0.88, overflowWrap: "anywhere" }}>
+          <Typography sx={{ fontWeight: 800, fontSize: { xs: 18, md: 21 }, lineHeight: 1.3, overflowWrap: "anywhere" }}>{e.title}</Typography>
+          <Typography variant="body2" sx={{ opacity: 0.88, mt: 0.25, overflowWrap: "anywhere" }}>
             {[e.event?.date ? formatDateTime(e.event.date) : null, e.event?.venue].filter(Boolean).join(" · ") || "Your entry card is ready."}
           </Typography>
+          {failed && (
+            <Typography variant="caption" sx={{ display: "block", mt: 0.5, opacity: 0.9 }}>
+              Opened the card page. Save or print it from there.
+            </Typography>
+          )}
         </Box>
       </Stack>
       <Button
         variant="contained"
-        component="a"
-        href={e.cardUrl ?? undefined}
-        target="_blank"
-        rel="noreferrer"
+        onClick={download}
+        disabled={Boolean(card) && !ready}
         startIcon={<DownloadRounded />}
-        sx={{ flexShrink: 0, bgcolor: "#fff", color: "primary.dark", fontWeight: 800, px: 2.5, "&:hover": { bgcolor: "rgba(255,255,255,.88)" } }}
+        sx={{ flexShrink: 0, alignSelf: { xs: "stretch", md: "center" }, bgcolor: "#fff", color: "primary.dark", fontWeight: 800, px: 2.5, "&:hover": { bgcolor: "rgba(255,255,255,.88)" } }}
       >
         Download card
       </Button>

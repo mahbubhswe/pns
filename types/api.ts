@@ -567,6 +567,8 @@ export type MemberPaymentDto = {
   /** Set when the payment was for an event (a page that gives a card). */
   /** `upcoming`: the event day has not passed yet (Bangladesh time). */
   event: { date: string | null; venue: string; upcoming: boolean } | null;
+  /** The card itself, to preview and save on the profile; only for upcoming events. */
+  card: CardViewDto | null;
   /** For a payment-page payment that is not paid yet: the page to pay it on. */
   payUrl: string | null;
 };
