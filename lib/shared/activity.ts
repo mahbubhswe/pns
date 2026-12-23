@@ -4,18 +4,21 @@
 export const ACTIVITY_CATEGORY_KEYS = ["auth", "content", "members", "settings", "access", "payments", "accounting"] as const;
 export type ActivityCategory = (typeof ACTIVITY_CATEGORY_KEYS)[number];
 
-// How long each kind of entry is kept, following common audit-log practice:
-// - logins: 1 year (PCI DSS 10.7 / ISO 27001 keep security logs at least 12 months);
-// - content edits: 2 years (low risk, but long enough to answer "who changed this?");
-// - members, settings, staff & roles: 5 years (records about people and access rights);
-// - payments and accounting: forever (money; vouchers are never deleted either).
+// How long each kind of entry is kept. The log answers "who did this?", a
+// question asked within weeks or months; it also holds emails and IP addresses,
+// so it is not kept longer than useful. Money is the exception.
+// - logins: 90 days;
+// - content edits: 1 year;
+// - members, settings, staff & roles: 2 years (one committee term, so the next
+//   committee can still see what the last one did);
+// - payments and accounting: forever (vouchers are never deleted either).
 // keepDays: null = kept forever.
 export const ACTIVITY_CATEGORIES: ReadonlyArray<{ key: ActivityCategory; label: string; keepDays: number | null }> = [
-  { key: "auth", label: "Logins", keepDays: 365 },
-  { key: "content", label: "Content", keepDays: 365 * 2 },
-  { key: "members", label: "Members", keepDays: 365 * 5 },
-  { key: "settings", label: "Settings", keepDays: 365 * 5 },
-  { key: "access", label: "Staff & roles", keepDays: 365 * 5 },
+  { key: "auth", label: "Logins", keepDays: 90 },
+  { key: "content", label: "Content", keepDays: 365 },
+  { key: "members", label: "Members", keepDays: 365 * 2 },
+  { key: "settings", label: "Settings", keepDays: 365 * 2 },
+  { key: "access", label: "Staff & roles", keepDays: 365 * 2 },
   { key: "payments", label: "Events & payments", keepDays: null },
   { key: "accounting", label: "Accounting", keepDays: null },
 ];

@@ -148,7 +148,7 @@ export default function ActivityPage() {
             ? keep.keepDays === null
               ? `${keep.label} entries are kept forever.`
               : `${keep.label} entries are kept for ${keepText(keep.keepDays)}.`
-            : "Logins are kept for 1 year; payments and accounting forever."}
+            : "Logins are kept for 90 days; payments and accounting forever."}
         </ListFooter>
       </ListCard>
     </PageGate>
