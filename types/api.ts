@@ -565,7 +565,8 @@ export type MemberPaymentDto = {
   /** Where the entry card for this payment can be opened; null = no card. */
   cardUrl: string | null;
   /** Set when the payment was for an event (a page that gives a card). */
-  event: { date: string | null; venue: string } | null;
+  /** `upcoming`: the event day has not passed yet (Bangladesh time). */
+  event: { date: string | null; venue: string; upcoming: boolean } | null;
   /** For a payment-page payment that is not paid yet: the page to pay it on. */
   payUrl: string | null;
 };

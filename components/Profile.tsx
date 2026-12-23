@@ -31,6 +31,8 @@ import { apiGet, apiPost, apiPostForm, errorMessage, isApiClientError } from "@/
 import PaymentHistory from "@/components/payment/PaymentHistory";
 import type { MemberPaymentDto, MemberPaymentsResponse, ProfileResponse, StartPaymentResponse, PublicPostDto, UploadResponse } from "@/types/api";
 import NewsCard from "@/components/news/NewsCard";
+import ConfirmationNumberRounded from "@mui/icons-material/ConfirmationNumberRounded";
+import DownloadRounded from "@mui/icons-material/DownloadRounded";
 import { formatDate, formatDateTime, photoSrc } from "@/lib/format";
 
 // `statusCode` is the DB enum (APPROVED | PENDING | REJECTED)
@@ -111,6 +113,7 @@ export default function Profile({
 
   const p = data?.profile;
   const events = payments?.payments.filter(x => x.kind === "page" && x.status === "PAID");
+  const upcomingCards = events?.filter(e => e.cardUrl && e.event?.upcoming) ?? [];
   if (!p)
     return (
       <Container maxWidth="sm" sx={{ py: 6 }}>
@@ -176,6 +179,13 @@ export default function Profile({
 
       <Container maxWidth="lg" sx={{ py: { xs: 3, md: 4 } }}>
         <Stack spacing={{ xs: 3, md: 4 }}>
+          {upcomingCards.length > 0 && (
+            <Stack spacing={1.5}>
+              {upcomingCards.map(e => (
+                <EventCardBanner key={e.key} event={e} />
+              ))}
+            </Stack>
+          )}
           <Box>
             <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: "divider" }}>
               <Tab value="events" label={events?.length ? `Events (${events.length})` : "Events"} />
@@ -298,6 +308,47 @@ const HERO_BUTTON = {
   borderColor: "rgba(255,255,255,.55)",
   "&:hover": { borderColor: "#fff", bgcolor: "rgba(255,255,255,.12)" },
 } as const;
+
+/** An upcoming event the member has paid for, with its entry card one tap away. */
+function EventCardBanner({ event: e }: { event: MemberPaymentDto }) {
+  return (
+    <Stack
+      direction={{ xs: "column", sm: "row" }}
+      spacing={{ xs: 1.75, sm: 2.5 }}
+      alignItems={{ xs: "stretch", sm: "center" }}
+      sx={{
+        p: { xs: 2, md: 2.5 },
+        borderRadius: 3,
+        color: "#fff",
+        background: theme => `linear-gradient(120deg, ${theme.palette.primary.dark} 0%, ${theme.palette.primary.main} 100%)`,
+        boxShadow: "0 10px 30px -12px rgba(0,0,0,.35)",
+      }}
+    >
+      <Stack direction="row" spacing={2} alignItems="center" sx={{ flex: 1, minWidth: 0 }}>
+        <Box sx={{ width: 48, height: 48, borderRadius: 2, flexShrink: 0, display: "grid", placeItems: "center", bgcolor: "rgba(255,255,255,.16)" }}>
+          <ConfirmationNumberRounded />
+        </Box>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography sx={{ fontWeight: 800, fontSize: { xs: 17, md: 19 }, lineHeight: 1.3, overflowWrap: "anywhere" }}>{e.title}</Typography>
+          <Typography variant="body2" sx={{ opacity: 0.88, overflowWrap: "anywhere" }}>
+            {[e.event?.date ? formatDateTime(e.event.date) : null, e.event?.venue].filter(Boolean).join(" · ") || "Your entry card is ready."}
+          </Typography>
+        </Box>
+      </Stack>
+      <Button
+        variant="contained"
+        component="a"
+        href={e.cardUrl ?? undefined}
+        target="_blank"
+        rel="noreferrer"
+        startIcon={<DownloadRounded />}
+        sx={{ flexShrink: 0, bgcolor: "#fff", color: "primary.dark", fontWeight: 800, px: 2.5, "&:hover": { bgcolor: "rgba(255,255,255,.88)" } }}
+      >
+        Download card
+      </Button>
+    </Stack>
+  );
+}
 
 function Panel({ children }: { children: React.ReactNode }) {
   return <Box sx={{ minWidth: 0, p: { xs: 2, md: 2.5 }, border: 1, borderColor: "divider", borderRadius: 3, bgcolor: "background.paper" }}>{children}</Box>;

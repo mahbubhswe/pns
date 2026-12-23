@@ -20,6 +20,8 @@ export const isPagePaymentTran = (tranId: string | null | undefined) => Boolean(
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 const optionsOf = (p: PaymentPage) => (Array.isArray(p.options) ? (p.options as unknown as PayOption[]) : []);
+/** Calendar day in Bangladesh, e.g. "2026-12-23" (sortable). */
+const dhakaDay = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(d);
 const fieldsOf = (p: PaymentPage) => (Array.isArray(p.fields) ? (p.fields as unknown as PayField[]) : []);
 
 // ---------------------------------------------------------------------------
@@ -478,7 +480,14 @@ export async function listMemberPayments(memberId: number): Promise<MemberPaymen
     tranId: x.tranId ?? null,
     date: (x.paidAt ?? x.createdAt).toISOString(),
     cardUrl: cardUrlFor(x, Boolean(x.page.cardTemplateId)),
-    event: x.page.cardTemplateId ? { date: x.page.eventDate?.toISOString() ?? null, venue: x.page.venue } : null,
+    event: x.page.cardTemplateId
+      ? {
+          date: x.page.eventDate?.toISOString() ?? null,
+          venue: x.page.venue,
+          // Until the event day is over in Bangladesh (no date = still upcoming).
+          upcoming: !x.page.eventDate || dhakaDay(x.page.eventDate) >= dhakaDay(new Date()),
+        }
+      : null,
     payUrl: x.status === "PAID" ? null : `/pay/${x.page.slug}`,
   }));
   payments.push({
