@@ -73,6 +73,11 @@ chmod 600 admin-initial.txt            # read it once, change the password after
 
 ## Backups
 
+**Copy off the server:** `npm run backup` runs the server backup now and
+downloads the database dump and the uploaded files into `backups/server/` on
+this PC. The nightly copies live on the same server as the site, so run this
+regularly (e.g. weekly) and before anything risky.
+
 `backup.sh` writes `backups/pns-<date>.dump` (pg_dump custom format) and
 `backups/files-<date>.tar.gz` (uploads and personal documents) and keeps 14
 days. Copy them off the server regularly.

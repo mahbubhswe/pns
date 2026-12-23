@@ -129,6 +129,7 @@ compose. A service may call another feature's service (e.g. `dashboard` uses
 | `http/multipart.ts`    | `parseMultipart`, `requireFile`, `assertMimeType`, `assertFileSize` |
 | `http/cors.ts`         | `applyCors`, `corsPreflight` for public endpoints              |
 | `http/negotiation.ts`  | `wantsHtml` / `redirectSeeOther` for no-JS form posts          |
+| `activity/`            | Activity log: `route()` records every change (rules in `rules.ts`); add a rule for a new write route. Retention per category in `lib/shared/activity.ts` |
 | `auth/jwt.ts`          | `signMemberToken`, `signAdminToken`, `verifyToken`             |
 | `auth/cookies.ts`      | `getCookie`, `setAuthCookie`, `clearAuthCookie`                |
 | `auth/guards.ts`       | `requireAdmin`, `requireMember`, `requireRole`, `getAdminFromCookies` |

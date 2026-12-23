@@ -14,6 +14,7 @@ import {
 import { persistPrivateUpload, persistUpload } from "@/lib/server/storage";
 import { UPLOAD_LIMITS } from "@/lib/config/constants";
 import { logger } from "@/lib/server/logger";
+import { noteActor } from "@/lib/server/activity";
 import { registerMember, registerMemberSchema } from "@/features/membership";
 import { getActiveGateway, startPayment } from "@/features/payment";
 import { getSettings } from "@/features/settings";
@@ -64,6 +65,7 @@ export const POST = route(
     const membershipFee = feeForPaymentMethod(settings, "ONLINE", input.membershipType);
     const user = await registerMember(input, uploaded, membershipFee);
     logger.info("Member registered", { userId: user.id });
+    noteActor(req, { type: "member", id: user.id, name: [user.ownerNameEnglish, user.applicationRef].filter(Boolean).join(" · ") });
 
     // If the gateway call fails the application is still saved; the applicant can pay later from /track.
     const paymentUrl = await startPayment(user, publicOrigin(req), settings.site.name);

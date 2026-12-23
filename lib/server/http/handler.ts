@@ -4,6 +4,7 @@ import { Prisma } from "@/lib/generated/prisma";
 import { ApiError } from "./errors";
 import { applyCors, corsPreflight } from "./cors";
 import { logger } from "@/lib/server/logger";
+import { beginActivity, type ActivityTicket } from "@/lib/server/activity";
 
 /** Shape of every error response produced by the API. */
 export type ApiErrorBody = {
@@ -89,14 +90,18 @@ export type RouteOptions = {
 export function route<P extends RouteParams = RouteParams>(handler: RouteHandler<P>, options: RouteOptions = {}) {
   return async (req: NextRequest, ctx?: RouteContext<P>): Promise<Response> => {
     let res: Response;
+    let activity: ActivityTicket | null = null;
     try {
       const params = ((await ctx?.params) ?? {}) as P;
+      // Every change made through the API goes in the activity log.
+      activity = beginActivity(req, params);
       res = await handler(req, { params });
     } catch (err) {
       const { status, body } = toErrorResponse(err);
       if (status >= 500) logger.error("Unhandled API error", err);
       res = NextResponse.json(body, { status });
     }
+    await activity?.finish(res);
     if (options.cors) applyCors(req, res, options.cors);
     return res;
   };

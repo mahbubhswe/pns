@@ -1,3 +1,4 @@
+import { noteActor } from "@/lib/server/activity";
 import { json, parseBody, readBody, route } from "@/lib/server/http";
 import { setAuthCookie, signAdminToken } from "@/lib/server/auth";
 import { AUTH_COOKIES } from "@/lib/config/constants";
@@ -20,6 +21,7 @@ export const POST = route(async req => {
   const input = parseBody(setupAdminSchema, await readBody(req));
   const admin = await createFirstAdmin(input);
   logger.info("Initial admin created via setup", { adminId: admin.id });
+  noteActor(req, { type: "staff", id: admin.id, name: admin.name });
 
   const token = signAdminToken({ sub: admin.id, email: admin.email, role: admin.role });
   const body: AdminLoginResponse = {

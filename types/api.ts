@@ -673,3 +673,24 @@ export type PayerDto = {
   blocked: string | null;
 };
 export type SubmitPayPageResponse = { paymentUrl: string; ref: string };
+
+/** One line of the activity log. */
+export type ActivityDto = {
+  id: number;
+  at: string;
+  category: string;
+  summary: string;
+  /** staff | member | visitor */
+  actorType: string;
+  actorName: string;
+  /** Staff user behind a "log in as" session. */
+  viaName: string | null;
+  targetName: string | null;
+  /** False for a refused action (e.g. a failed login). */
+  ok: boolean;
+  /** What was sent, in short: "status: approved". */
+  changes: string | null;
+  error: string | null;
+  ip: string | null;
+};
+export type ActivityListResponse = { items: ActivityDto[]; more: boolean };

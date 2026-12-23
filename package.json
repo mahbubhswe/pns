@@ -22,6 +22,7 @@
     "db:seed": "node scripts/seed-admin.js",
     "deploy": "node scripts/deploy.mjs",
     "deploy:check": "node scripts/deploy.mjs --check",
+    "backup": "node scripts/backup-pull.mjs",
     "seed:admin": "node scripts/seed-admin.js",
     "migrate:memberships": "node scripts/migrate-memberships.js",
     "postinstall": "prisma generate"

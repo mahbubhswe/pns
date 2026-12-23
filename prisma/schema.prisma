@@ -431,3 +431,36 @@ model PagePayment {
 
   @@index([pageId, status])
 }
+
+// ---- Activity log (who did what) ----
+
+/// One action by a staff user, a member or a visitor. Written by `route()`
+/// for every change made through the API; old rows are removed per category
+/// (see lib/shared/activity.ts). Names are copied in, so the log still reads
+/// after the person or record is deleted.
+model ActivityLog {
+  id         Int      @id @default(autoincrement())
+  createdAt  DateTime @default(now())
+  /// auth | members | accounting | payments | content | settings | access
+  category   String
+  /// What happened, e.g. "Changed a member", plus the record it happened to.
+  summary    String
+  /// staff | member | visitor
+  actorType  String
+  actorId    Int?
+  actorName  String
+  /// Staff user behind a "log in as" session.
+  viaName    String?
+  targetType String?
+  targetId   String?
+  targetName String?
+  /// False when the action was refused (e.g. a failed login).
+  ok         Boolean  @default(true)
+  /// What was sent (secrets removed), and the error for a refused action.
+  detail     Json?
+  ip         String?
+
+  @@index([category, createdAt])
+  @@index([createdAt])
+  @@index([actorType, actorId])
+}

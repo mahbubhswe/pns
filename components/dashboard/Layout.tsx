@@ -49,6 +49,7 @@ import SupervisorAccountRounded from "@mui/icons-material/SupervisorAccountRound
 import LanguageRounded from "@mui/icons-material/LanguageRounded";
 import PaymentsRounded from "@mui/icons-material/PaymentsRounded";
 import SettingsRounded from "@mui/icons-material/SettingsRounded";
+import HistoryRounded from "@mui/icons-material/HistoryRounded";
 import SidebarSection from "@/components/dashboard/SidebarSection";
 import Diversity3Rounded from "@mui/icons-material/Diversity3Rounded";
 import FolderRounded from "@mui/icons-material/FolderRounded";
@@ -112,6 +113,7 @@ export const navGroups: Array<{ title: string; icon: React.ReactNode; items: Nav
       { label: "Staff users", href: "/dashboard/users", icon: <BadgeRounded />, perm: ["users.view", "users.manage"] },
       { label: "Roles & permissions", href: "/dashboard/roles", icon: <AdminPanelSettingsRounded />, perm: "roles.manage" },
       { label: "Site settings", href: "/dashboard/settings", icon: <TuneRounded />, perm: "settings.manage" },
+      { label: "Activity log", href: "/dashboard/activity", icon: <HistoryRounded />, perm: "activity.view" },
     ],
   },
 ];

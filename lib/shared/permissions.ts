@@ -33,6 +33,7 @@ export const PERMISSIONS = [
   { key: "users.view", group: "Administration", label: "View staff users" },
   { key: "users.manage", group: "Administration", label: "Create, edit & deactivate staff users" },
   { key: "roles.manage", group: "Administration", label: "Create & edit roles and permissions" },
+  { key: "activity.view", group: "Administration", label: "View the activity log (who did what)" },
   { key: "users.impersonate", group: "Administration", label: "Log in as another staff user (never one with more access)" },
 ] as const;
 
