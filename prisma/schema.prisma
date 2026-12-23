@@ -88,6 +88,8 @@ model User {
   ownerNameBangla  String
   contactNumber    String
   nidNumber        String
+  /// Current occupation, or the last position held if retired. Null for imported members who left it out.
+  occupation       String?
   presentAddress   String
   permanentAddress String
   email            String

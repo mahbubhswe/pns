@@ -54,6 +54,8 @@ export type MemberDto = {
   ownerNameBangla: string;
   contactNumber: string;
   nidNumber: string;
+  /** Current occupation (last position held if retired). */
+  occupation: string | null;
   presentAddress: string;
   permanentAddress: string;
   email: string;
@@ -95,6 +97,8 @@ export type MembershipStats = {
 
 export type ImportMembersResponse = OkResponse & {
   count: number;
+  /** Imported rows: spreadsheet row number → new member id. */
+  created: Array<{ row: number; id: number }>;
   /** Rows not imported (spreadsheet row number + reason). */
   skipped: Array<{ row: number; reason: string }>;
 };

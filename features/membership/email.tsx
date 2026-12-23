@@ -27,6 +27,7 @@ function toApplicationData(user: User): ApplicationData {
     ownerNameBangla: user.ownerNameBangla,
     contactNumber: user.contactNumber,
     nidNumber: user.nidNumber,
+    occupation: user.occupation ?? "",
     presentAddress: user.presentAddress,
     permanentAddress: user.permanentAddress,
     email: user.email,

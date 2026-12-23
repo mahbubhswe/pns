@@ -67,6 +67,7 @@ const IMPORT_COLUMNS: Array<{ key: string; header: string; example: string; alia
   { key: "phone", header: "Phone", example: "01711000000", aliases: ["phone", "mobile", "contact", "contactnumber"] },
   { key: "email", header: "Email", example: "rahman@example.com", aliases: ["email", "emailaddress"] },
   { key: "nid", header: "NID", example: "1234567890", aliases: ["nid", "nidnumber", "nationalid"] },
+  { key: "occupation", header: "Current Occupation (Last position held if retired)", example: "Engineer", aliases: ["occupation", "currentoccupation", "profession", "currentoccupationlastpositionheldifretired"] },
   { key: "sector", header: "Sector", example: "5", aliases: ["sector", "sectornumber"] },
   { key: "road", header: "Road", example: "12", aliases: ["road", "roadnumber"] },
   { key: "plot", header: "Plot", example: "34", aliases: ["plot", "plotnumber", "plotno"] },
@@ -75,7 +76,22 @@ const IMPORT_COLUMNS: Array<{ key: string; header: string; example: string; alia
   { key: "membershipType", header: "Type", example: "General", aliases: ["type", "membershiptype"] },
   { key: "status", header: "Status", example: "active", aliases: ["status"] },
   { key: "joinedAt", header: "Joined", example: "2020-01-15", aliases: ["joined", "joinedat", "joindate", "date"] },
+  // Documents: the file's name; the files themselves are picked together with the sheet.
+  { key: "proofFile", header: "Ownership Proof File", example: "P00001-proof.pdf", aliases: ["ownershipprooffile", "prooffile", "ownershipproof", "proof"] },
+  { key: "photoFile", header: "Owner Photo", example: "P00001-photo.jpg", aliases: ["ownerphoto", "photo", "photofile", "picture"] },
+  { key: "nidFile", header: "Owner NID", example: "P00001-nid.jpg", aliases: ["ownernid", "nidfile", "nidphoto", "nidcard", "nidcopy"] },
 ];
+
+/** Template columns that name a document, and which document each one is. */
+const DOC_COLUMNS: Array<{ key: string; kind: MemberDocumentKind }> = [
+  { key: "proofFile", kind: "proof" },
+  { key: "photoFile", kind: "photo" },
+  { key: "nidFile", kind: "nid" },
+];
+const SHEET = /\.(xlsx|xls|csv)$/i;
+/** "/uploads/x/NID.jpg" or "C:\\docs\\NID.jpg" → "nid.jpg". */
+const baseName = (v: string) => v.trim().split(/[\\/]/).pop()!.toLowerCase();
+const stem = (v: string) => v.replace(/\.[^.]+$/, "");
 
 /** Map a spreadsheet row with flexible headers ("PNS ID", "pns_id", "Mobile"…) to import fields. */
 function normalizeImportRow(raw: Record<string, unknown>): Record<string, string> {
@@ -119,6 +135,8 @@ const CSV_FIELDS: Array<{ key: keyof Member; label: string }> = [
   { key: "ownershipProofType", label: "Ownership Proof Type" },
   { key: "ownershipProofFile", label: "Ownership Proof File" },
   { key: "ownerPhoto", label: "Owner Photo" },
+  { key: "nidFile", label: "Owner NID" },
+  { key: "occupation", label: "Current Occupation" },
   { key: "paymentMethod", label: "Payment Method" },
   { key: "bkashTransactionId", label: "bKash Txn ID" },
   { key: "bkashAccountNumber", label: "bKash Account" },
@@ -344,32 +362,97 @@ function MembershipView() {
   const open = (m: Member) => router.push(`/dashboard/membership/${m.id}`);
   const canImpersonate = can("members.impersonate") && !admin?.impersonatedBy;
 
+  /**
+   * Import from the template. The sheet may name each member's documents
+   * (proof, photo, NID); those files are picked together with the sheet and
+   * attached to the new members after the import.
+   */
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const picked = Array.from(e.target.files ?? []);
+    const sheet = picked.find(f => SHEET.test(f.name));
+    const docs = picked.filter(f => f !== sheet);
+    if (!picked.length) return;
+    const list = (items: string[]) =>
+      items.length ? `<ul style="text-align:left;max-height:180px;overflow:auto;font-size:14px">${items.slice(0, 60).map(x => `<li>${x.replace(/</g, "&lt;")}</li>`).join("")}</ul>` : "";
     try {
-      const parsed = (await parseFile(file)).map(normalizeImportRow).filter(r => Object.values(r).some(v => v !== ""));
+      if (!sheet) {
+        Swal.fire({ icon: "warning", title: "Select the Excel or CSV file too", text: "Pick the filled-in template together with its documents." });
+        return;
+      }
+      const parsed = (await parseFile(sheet)).map(normalizeImportRow).filter(r => Object.values(r).some(v => v !== ""));
       if (parsed.length === 0) {
         Swal.fire({ icon: "warning", title: "No rows found", text: "Use the template: the first row must be the column headers." });
         return;
       }
+
+      // Match the file names in the sheet to the picked files (by name, with or without the extension).
+      const byName = new Map<string, File>();
+      for (const f of docs) {
+        byName.set(f.name.toLowerCase(), f);
+        if (!byName.has(stem(f.name.toLowerCase()))) byName.set(stem(f.name.toLowerCase()), f);
+      }
+      const wanted: Array<{ index: number; kind: MemberDocumentKind; file: File | null; name: string }> = [];
+      parsed.forEach((r, index) =>
+        DOC_COLUMNS.forEach(c => {
+          if (!r[c.key]) return;
+          const name = baseName(r[c.key]);
+          wanted.push({ index, kind: c.kind, name, file: byName.get(name) ?? byName.get(stem(name)) ?? null });
+        })
+      );
+      const missing = wanted.filter(w => !w.file).map(w => `Row ${w.index + 2}: ${w.name} was not selected`);
+      const badPhoto = wanted.filter(w => w.file && w.kind === "photo" && !w.file.type.startsWith("image/")).map(w => `Row ${w.index + 2}: ${w.name} is not an image`);
+      const attach = wanted.filter(w => w.file && !(w.kind === "photo" && !w.file.type.startsWith("image/")));
+
       const ok = await Swal.fire({
         icon: "question",
         title: `Import ${parsed.length} member${parsed.length === 1 ? "" : "s"}?`,
-        text: "Rows whose PNS ID or email already exists are skipped, so re-importing the same file is safe.",
+        html:
+          `<p>Rows whose PNS ID or email already exists are skipped, so re-importing the same file is safe.</p>` +
+          (wanted.length ? `<p><b>${attach.length} of ${wanted.length}</b> documents will be attached.</p>${list([...missing, ...badPhoto])}` : ""),
         showCancelButton: true,
         confirmButtonText: "Import",
       });
       if (!ok.isConfirmed) return;
-      const res = await postJSON<ImportMembersResponse>("/api/memberships", parsed);
+
+      const rowsOut = parsed.map(r => Object.fromEntries(Object.entries(r).filter(([k]) => !DOC_COLUMNS.some(c => c.key === k))));
+      const res = await postJSON<ImportMembersResponse>("/api/memberships", rowsOut);
+
+      // Attach the documents of the rows that were imported.
+      const idOfRow = new Map(res.created.map(c => [c.row, c.id]));
+      const jobs = attach.flatMap(w => {
+        const id = idOfRow.get(w.index + 2);
+        return id ? [{ ...w, id }] : [];
+      });
+      const failed: string[] = [];
+      if (jobs.length) {
+        Swal.fire({ title: "Attaching documents…", html: `0 / ${jobs.length}`, allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+        for (const [i, job] of jobs.entries()) {
+          try {
+            const fd = new FormData();
+            fd.append("kind", job.kind);
+            fd.append("file", await shrinkImage(job.file!));
+            await apiPostForm(`/api/memberships/${job.id}/documents`, fd);
+          } catch (err) {
+            failed.push(`Row ${job.index + 2}: ${job.name}: ${errorMessage(err, "upload failed")}`);
+          }
+          const box = Swal.getHtmlContainer();
+          if (box) box.textContent = `${i + 1} / ${jobs.length}`;
+        }
+      }
       await mutate();
-      const skippedHtml = res.skipped.length
-        ? `<p>${res.skipped.length} skipped:</p><ul style="text-align:left;max-height:180px;overflow:auto">${res.skipped
-            .slice(0, 50)
-            .map(s => `<li>Row ${s.row}: ${s.reason.replace(/</g, "&lt;")}</li>`)
-            .join("")}</ul>`
-        : "";
-      Swal.fire({ icon: res.skipped.length ? "info" : "success", title: `${res.count} member${res.count === 1 ? "" : "s"} imported`, html: skippedHtml });
+
+      const notes = [
+        ...res.skipped.map(s => `Row ${s.row}: ${s.reason}`),
+        ...failed,
+        ...missing.filter(m => idOfRow.has(Number(m.match(/^Row (\d+)/)?.[1]))),
+        ...badPhoto,
+      ];
+      const attached = jobs.length - failed.length;
+      Swal.fire({
+        icon: notes.length ? "info" : "success",
+        title: `${res.count} member${res.count === 1 ? "" : "s"} imported${attached ? `, ${attached} document${attached === 1 ? "" : "s"} attached` : ""}`,
+        html: notes.length ? `<p>Not done:</p>${list(notes)}` : "",
+      });
     } catch (err) {
       Swal.fire({ icon: "error", title: "Import failed", text: errorMessage(err, "Make sure the file is an .xlsx or .csv made from the template.") });
     } finally {
@@ -399,7 +482,7 @@ function MembershipView() {
         subtitle="Open a person to check their documents and payment, then approve or reject."
         actions={
           <>
-            <input ref={inputRef} hidden type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} />
+            <input ref={inputRef} hidden type="file" multiple accept=".xlsx,.xls,.csv,image/*,application/pdf" onChange={handleImport} />
             <input ref={docsRef} hidden type="file" multiple accept="image/*,application/pdf" onChange={handleDocs} />
             <Button variant="outlined" color="inherit" endIcon={<MoreHorizRounded />} onClick={e => setMoreEl(e.currentTarget)} aria-haspopup="menu">
               Export & import
@@ -429,7 +512,7 @@ function MembershipView() {
                   <ListItemIcon>
                     <UploadFileIcon fontSize="small" />
                   </ListItemIcon>
-                  <ListItemText primary="Import members" secondary={ready ? "From an Excel or CSV file" : "Loading the Excel reader…"} />
+                  <ListItemText primary="Import members" secondary={ready ? "Excel or CSV; select its documents with it" : "Loading the Excel reader…"} />
                 </MenuItem>
               )}
               {can("members.manage") && (

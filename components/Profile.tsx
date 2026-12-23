@@ -264,6 +264,7 @@ export default function Profile({
                     <KV label="Phone" value={p.contactNumber} />
                     <KV label="Email" value={p.email} />
                     <KV label="NID" value={p.nidNumber} />
+                    <KV label="Occupation" value={p.occupation} />
                     <KV
                       label="NID card"
                       value={

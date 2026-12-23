@@ -69,6 +69,7 @@ export interface ApplicationData {
   ownerNameBangla: string;
   contactNumber: string;
   nidNumber: string;
+  occupation?: string;
   presentAddress: string;
   permanentAddress: string;
   email: string;
@@ -159,6 +160,12 @@ const ApplicationPDF: React.FC<ApplicationPDFProps> = ({ data }) => (
           <Text style={styles.label}>NID Number:</Text>
           <Text style={styles.value}>{data.nidNumber}</Text>
         </View>
+        {data.occupation ? (
+          <View style={styles.field}>
+            <Text style={styles.label}>Occupation:</Text>
+            <Text style={styles.value}>{data.occupation}</Text>
+          </View>
+        ) : null}
         <View style={styles.field}>
           <Text style={styles.label}>Email:</Text>
           <Text style={styles.value}>{data.email}</Text>

@@ -24,6 +24,7 @@ export function toMemberDto(user: User): MemberDto {
     ownerNameBangla: user.ownerNameBangla,
     contactNumber: user.contactNumber,
     nidNumber: user.nidNumber,
+    occupation: user.occupation ?? null,
     presentAddress: user.presentAddress,
     permanentAddress: user.permanentAddress,
     email: user.email,

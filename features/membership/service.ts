@@ -62,6 +62,7 @@ export async function registerMember(
       ownerNameBangla: input.ownerNameBangla || input.ownerNameEnglish,
       contactNumber: input.contactNumber,
       nidNumber: input.nidNumber,
+      occupation: input.occupation,
       presentAddress: input.presentAddress,
       permanentAddress: input.permanentAddress,
       ...memberEmail(input.email),
@@ -176,7 +177,12 @@ export async function getMembershipStats(): Promise<MembershipStats> {
   return { total, active, pending, inactive, byType: { standard: total } };
 }
 
-export type ImportResult = { created: number; skipped: Array<{ row: number; reason: string }> };
+export type ImportResult = {
+  created: number;
+  /** Spreadsheet row → new member id, so the browser can attach that row's documents. */
+  rows: Array<{ row: number; id: number }>;
+  skipped: Array<{ row: number; reason: string }>;
+};
 
 /** Excel stores dates as day counts since 1899-12-30; accept those and normal date strings. */
 function parseJoined(value: string | number | undefined): Date | undefined {
@@ -195,7 +201,7 @@ function parseJoined(value: string | number | undefined): Date | undefined {
  * (they can't log in until a password is set for them).
  */
 export async function importMembers(rows: ImportMemberRow[]): Promise<ImportResult> {
-  const result: ImportResult = { created: 0, skipped: [] };
+  const result: ImportResult = { created: 0, rows: [], skipped: [] };
   for (const [i, row] of rows.entries()) {
     const line = i + 2; // spreadsheet row number (row 1 is the header)
     const name = row.name?.trim();
@@ -227,6 +233,7 @@ export async function importMembers(rows: ImportMemberRow[]): Promise<ImportResu
         ownerNameBangla: row.nameBangla || name,
         contactNumber: row.phone || "",
         nidNumber: row.nid || "NA",
+        occupation: row.occupation || null,
         presentAddress: row.address || "NA",
         permanentAddress: row.address || "NA",
         ...memberEmail(email || `imported+${randomUUID()}@example.com`),
@@ -241,6 +248,7 @@ export async function importMembers(rows: ImportMemberRow[]): Promise<ImportResu
     });
     await prisma.user.update({ where: { id: user.id }, data: { applicationRef: formatApplicationRef(user.id, user.createdAt) } });
     result.created += 1;
+    result.rows.push({ row: line, id: user.id });
   }
   return result;
 }

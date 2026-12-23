@@ -73,6 +73,7 @@ type FormState = {
   ownerNameBangla: string;
   contactNumber: string;
   nidNumber: string;
+  occupation: string;
   presentAddress: string;
   permanentAddress: string;
   email: string;
@@ -100,6 +101,7 @@ const initialState: FormState = {
   ownerNameBangla: "",
   contactNumber: "",
   nidNumber: "",
+  occupation: "",
   presentAddress: "",
   permanentAddress: "",
   email: "",
@@ -201,6 +203,7 @@ const LABELS: Record<Key, string> = {
   ownerNameBangla: "Owner name (Bangla)",
   contactNumber: "Contact number",
   nidNumber: "NID number",
+  occupation: "Current occupation",
   presentAddress: "Present address",
   permanentAddress: "Permanent address",
   email: "Email address",
@@ -241,6 +244,7 @@ function validateField(key: Key, v: FormState): string | undefined {
       return;
     case "ownerNameEnglish":
     case "ownerNameBangla":
+    case "occupation":
     case "presentAddress":
       if (!nonEmpty((v as any)[key])) return `${LABELS[key]} is required`;
       return;
@@ -299,6 +303,7 @@ const ALL_KEYS: Key[] = [
   "ownerNameBangla",
   "contactNumber",
   "nidNumber",
+  "occupation",
   "presentAddress",
   "permanentAddress",
   "email",
@@ -420,6 +425,7 @@ export default function PnsMembershipForm({
     fd.append("ownerNameBangla", data.ownerNameBangla.trim());
     fd.append("contactNumber", data.contactNumber.trim());
     fd.append("nidNumber", data.nidNumber.replace(/[\s-]/g, ""));
+    fd.append("occupation", data.occupation.trim());
     fd.append("presentAddress", data.presentAddress.trim());
     fd.append("permanentAddress", data.permanentAddress.trim());
     fd.append("email", data.email.trim());
@@ -552,6 +558,7 @@ export default function PnsMembershipForm({
         ["নাম (বাংলা)", v.ownerNameBangla],
         ["Contact number", v.contactNumber],
         ["NID number", v.nidNumber],
+        ["Current occupation", v.occupation],
         ["Email", v.email],
         ["Present address", v.presentAddress],
         ["Permanent address", v.permanentAddress],
@@ -1034,6 +1041,20 @@ export default function PnsMembershipForm({
                       onBlur={() => markTouched("nidNumber")}
                       error={!!showErr("nidNumber")}
                       helperText={showErr("nidNumber")}
+                      fullWidth
+                    />
+                  </Col>
+                  <Col>
+                    <TextField
+                      size="small"
+                      required
+                      label="Current occupation"
+                      value={v.occupation}
+                      onChange={e => setField("occupation", e.target.value)}
+                      onBlur={() => markTouched("occupation")}
+                      error={!!showErr("occupation")}
+                      helperText={showErr("occupation") || "Last position held if retired"}
+                      inputProps={{ maxLength: 150 }}
                       fullWidth
                     />
                   </Col>

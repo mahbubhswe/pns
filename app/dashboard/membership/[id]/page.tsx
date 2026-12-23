@@ -335,6 +335,7 @@ export default function MemberDetailPage() {
                 <Field label="National ID" mono>
                   {p.nidNumber && p.nidNumber !== "NA" ? p.nidNumber : "—"}
                 </Field>
+                <Field label="Occupation">{p.occupation || "—"}</Field>
                 {p.membershipType === "ASSOCIATE" && (
                   <Field label="Plot owner">
                     {p.relationToOwner || "Relative"} of {p.ownerPnsId || "—"}
