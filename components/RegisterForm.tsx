@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { choosePayMethod } from "@/lib/payChoice";
 import {
   Alert,
   Avatar,
@@ -509,6 +510,11 @@ export default function PnsMembershipForm({
         return;
       }
       const formData = toFormData({ ...v, ownershipProofFile, ownerPhoto, nidFile, nocFile });
+      // How they will pay (the gateway charge is inside the total shown), asked before anything is sent.
+      setReviewOpen(false);
+      const how = await choosePayMethod(FEE);
+      if (!how) return setReviewOpen(true);
+      if (how.method) formData.append("payMethod", how.method);
 
       const res = await axios.post("/api/auth/register", formData, {
         timeout: 60_000,

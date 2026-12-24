@@ -4,6 +4,7 @@
 // member is paying, and a button that goes to the payment gateway. Built by an admin under
 // Dashboard → Website → Payment pages.
 import React, { useMemo, useState } from "react";
+import { choosePayMethod } from "@/lib/payChoice";
 import Image from "next/image";
 import Link from "next/link";
 import { Alert, Avatar, Box, Button, Card, CircularProgress, Container, Divider, IconButton, MenuItem, Radio, Stack, TextField, Typography } from "@mui/material";
@@ -65,7 +66,9 @@ export default function PayPageView({ page, payer, ...chrome }: PublicChrome & {
     setBusy(true);
     setError("");
     try {
-      const res = await apiPost<SubmitPayPageResponse>(`/api/pay/${page.slug}`, { items, answers });
+      const how = await choosePayMethod(total);
+      if (!how) return setBusy(false);
+      const res = await apiPost<SubmitPayPageResponse>(`/api/pay/${page.slug}`, { items, answers, ...how });
       window.location.assign(res.paymentUrl);
     } catch (err) {
       setError(errorMessage(err, "Could not start the payment. Please try again."));

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { choosePayMethod } from "@/lib/payChoice";
 import useSWR from "swr";
 import {
   Alert,
@@ -59,9 +60,11 @@ export default function Profile({
     setPayError("");
     try {
       // Straight to the gateway: an event payment with its saved choices, or the membership fee.
+      const how = await choosePayMethod(x.amount);
+      if (!how) return setPaying(null);
       const res = x.paymentId
-        ? await apiPost<StartPaymentResponse>(`/api/profile/payments/${x.paymentId}/pay`)
-        : await apiPost<StartPaymentResponse>("/api/payments/start", { ref: me.applicationRef, phone: me.contactNumber });
+        ? await apiPost<StartPaymentResponse>(`/api/profile/payments/${x.paymentId}/pay`, how)
+        : await apiPost<StartPaymentResponse>("/api/payments/start", { ref: me.applicationRef, phone: me.contactNumber, ...how });
       window.location.assign(res.paymentUrl);
     } catch (err) {
       setPayError(errorMessage(err, "Could not start the payment"));

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { decryptSecret, encryptSecret } from "@/lib/server/crypto";
 import { ApiError } from "@/lib/server/http/errors";
 import type { GatewaySettingsDto } from "@/types/api";
+import { totalWithCharge, type PayMethod } from "@/lib/shared/charge";
 import type { UpdateGatewayInput } from "./schema";
 
 const KEY = "payment_gateway";
@@ -13,8 +14,17 @@ const KEY = "payment_gateway";
 export const MONEYBAG_SANDBOX_URL = "https://sandbox.api.moneybag.com.bd";
 export const MONEYBAG_LIVE_URL = "https://api.moneybag.com.bd";
 
-type Stored = { enabled: boolean; sandbox: boolean; apiKeyBox: string | null; liveUrl: string; incomeAccountId: number | null; incomeHeadId: number | null };
-export type GatewayConfig = { enabled: boolean; sandbox: boolean; apiKey: string | null; baseUrl: string; incomeAccountId: number | null; incomeHeadId: number | null };
+type Stored = { enabled: boolean; sandbox: boolean; apiKeyBox: string | null; liveUrl: string; incomeAccountId: number | null; incomeHeadId: number | null; methods: PayMethod[] };
+export type GatewayConfig = { enabled: boolean; sandbox: boolean; apiKey: string | null; baseUrl: string; incomeAccountId: number | null; incomeHeadId: number | null; methods: PayMethod[] };
+
+/** Ways of paying with the gateway's percentage for each, as saved (anything malformed is dropped). */
+function methodsOf(v: unknown): PayMethod[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap(m => {
+    const x = m as Partial<PayMethod> | null;
+    return x && typeof x.id === "string" && typeof x.label === "string" && typeof x.rate === "number" ? [{ id: x.id, label: x.label, rate: x.rate }] : [];
+  });
+}
 
 /**
  * Transaction ids are "<prefix><id><mark>…". Payments started in sandbox (test)
@@ -35,6 +45,7 @@ async function readStored(): Promise<Stored> {
     liveUrl: typeof v.liveUrl === "string" && v.liveUrl ? v.liveUrl : MONEYBAG_LIVE_URL,
     incomeAccountId: typeof v.incomeAccountId === "number" ? v.incomeAccountId : null,
     incomeHeadId: typeof v.incomeHeadId === "number" ? v.incomeHeadId : null,
+    methods: methodsOf(v.methods),
   };
 }
 
@@ -47,7 +58,25 @@ export async function getGatewayConfig(): Promise<GatewayConfig> {
     baseUrl: s.sandbox ? MONEYBAG_SANDBOX_URL : s.liveUrl,
     incomeAccountId: s.incomeAccountId,
     incomeHeadId: s.incomeHeadId,
+    methods: s.methods,
   };
+}
+
+/**
+ * The gateway charge the payer adds to `base`, for the way of paying they
+ * chose. No methods set = no charge; one method = that one, nothing to choose.
+ */
+export function chargeFor(gw: Pick<GatewayConfig, "methods">, base: number, methodId: string | null | undefined): { charge: number; method: PayMethod | null } {
+  if (gw.methods.length === 0) return { charge: 0, method: null };
+  const method = gw.methods.length === 1 ? gw.methods[0] : gw.methods.find(m => m.id === methodId);
+  if (!method) throw ApiError.badRequest("Choose how you will pay.");
+  return { charge: totalWithCharge(base, method.rate) - base, method };
+}
+
+/** What a payer chooses from: each way of paying with the total it costs (the percentage is not shown). */
+export async function listPayChoices(base: number): Promise<Array<{ id: string; label: string; total: number }>> {
+  const gw = await getGatewayConfig();
+  return gw.methods.map(m => ({ id: m.id, label: m.label, total: totalWithCharge(base, m.rate) }));
 }
 
 /** Ready to take payments: switched on and fully configured. */
@@ -68,6 +97,7 @@ export async function getGatewaySettings(): Promise<GatewaySettingsDto> {
     liveUrl: s.liveUrl,
     incomeAccountId: s.incomeAccountId,
     incomeHeadId: s.incomeHeadId,
+    methods: s.methods,
   };
 }
 
@@ -95,6 +125,7 @@ export async function updateGatewaySettings(input: UpdateGatewayInput, updatedBy
     liveUrl: input.liveUrl || MONEYBAG_LIVE_URL,
     incomeAccountId: input.incomeAccountId,
     incomeHeadId: input.incomeHeadId,
+    methods: input.methods,
   };
   await prisma.siteSetting.upsert({
     where: { key: KEY },

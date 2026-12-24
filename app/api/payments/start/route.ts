@@ -8,6 +8,6 @@ export const POST = route(async req => {
   const input = parseBody(startPaymentSchema, await readBody(req));
   const user = await findUnpaidApplication(input);
   const { site } = await getPublicSettings();
-  const body: StartPaymentResponse = { paymentUrl: await startPayment(user, publicOrigin(req), site.name) };
+  const body: StartPaymentResponse = { paymentUrl: await startPayment(user, publicOrigin(req), site.name, input.method) };
   return json(body);
 });

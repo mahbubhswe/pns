@@ -123,6 +123,8 @@ model User {
   paymentValId          String?
   /// e.g. "BKASH-BKash", "VISA-Dutch Bangla"
   paymentChannel        String?
+  /// Gateway charge added on top of the fee and paid by the member (BDT).
+  paymentCharge         Int           @default(0)
   paidAt                DateTime?
   agreeDataUse          Boolean       @default(false)
 
@@ -423,6 +425,8 @@ model PagePayment {
   answers   Json
   quantity  Int
   amount    Int
+  /// Gateway charge added on top of `amount` and paid by the payer (BDT).
+  charge    Int           @default(0)
   status    PaymentStatus @default(UNPAID)
   tranId    String?       @unique
   valId     String?

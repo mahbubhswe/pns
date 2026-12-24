@@ -16,7 +16,7 @@ import { UPLOAD_LIMITS } from "@/lib/config/constants";
 import { logger } from "@/lib/server/logger";
 import { noteActor } from "@/lib/server/activity";
 import { registerMember, registerMemberSchema } from "@/features/membership";
-import { getActiveGateway, startPayment } from "@/features/payment";
+import { chargeFor, getActiveGateway, startPayment } from "@/features/payment";
 import { getSettings } from "@/features/settings";
 import { feeForPaymentMethod } from "@/lib/shared/settings";
 import { nocRequired } from "@/lib/shared/membership";
@@ -49,12 +49,16 @@ export const POST = route(
   async req => {
     const settings = await getSettings();
     if (!settings.registration.open) throw ApiError.forbidden(settings.registration.closedMessage);
-    if (!(await getActiveGateway())) throw ApiError.forbidden("Online payment is not set up yet, so applications can't be taken right now. Please try again later.");
+    const gw = await getActiveGateway();
+    if (!gw) throw ApiError.forbidden("Online payment is not set up yet, so applications can't be taken right now. Please try again later.");
 
     const { fields, files } = await parseMultipart(req);
 
     // Validate text fields before touching storage so bad input never leaves orphan files.
     const input = registerMemberSchema.parse(fields);
+    // Checked before anything is saved: an application must not be left behind by a missing choice.
+    const payMethod = typeof fields.payMethod === "string" ? fields.payMethod : null;
+    chargeFor(gw, 0, payMethod);
 
     const uploaded = {
       ownershipProofFile: await persistOptional(files, "ownershipProofFile", "ownershipProof", isImageOrPdfMime, true),
@@ -71,7 +75,7 @@ export const POST = route(
     noteActor(req, { type: "member", id: user.id, name: [user.ownerNameEnglish, user.applicationRef].filter(Boolean).join(" · ") });
 
     // If the gateway call fails the application is still saved; the applicant can pay later from /track.
-    const paymentUrl = await startPayment(user, publicOrigin(req), settings.site.name);
+    const paymentUrl = await startPayment(user, publicOrigin(req), settings.site.name, payMethod);
 
     const body: RegisterMemberResponse = {
       ok: true,
