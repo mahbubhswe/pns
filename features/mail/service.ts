@@ -31,7 +31,7 @@ export async function updateMailSettings(input: UpdateMailInput, updatedById: nu
   const current = await readStoredMail();
   const passwordBox = input.password ? encryptSecret(input.password) : current.passwordBox;
   if (input.enabled && (!input.user || !passwordBox)) {
-    throw ApiError.badRequest("Enter the email address and its app password first.");
+    throw ApiError.badRequest("Enter the login and its password or key first.");
   }
   const value: StoredMail = {
     enabled: input.enabled,
@@ -57,7 +57,7 @@ function explain(err: unknown): string {
   if (e.code === "EAUTH" || e.responseCode === 535) return "The mail server rejected the username or password. For Gmail, use an app password, not your normal password.";
   if (e.code === "ENOTFOUND" || e.code === "EDNS") return "The server name could not be found. Check the SMTP server.";
   if (e.code === "ETIMEDOUT" || e.code === "ECONNECTION" || e.code === "ECONNREFUSED" || e.code === "ESOCKET") {
-    return "Could not connect to the mail server. Check the server, the port and the SSL switch (465 = SSL on, 587 = SSL off).";
+    return "Could not connect to the mail server. Check the server and the port. Many hosting companies block ports 25, 465 and 587: use port 2525 if your email service offers it.";
   }
   return `The mail server refused the message${e.responseCode ? ` (${e.responseCode})` : ""}.`;
 }
