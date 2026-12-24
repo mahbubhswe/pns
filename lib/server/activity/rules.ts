@@ -47,6 +47,9 @@ export const ACTIVITY_RULES: ActivityRule[] = [
   r("POST", "/api/memberships/[id]/documents", "members", "Uploaded a member's document", "staff", "member"),
   r("POST", "/api/memberships/[id]/documents/link", "members", "Added a member's document from a link", "staff", "member"),
   r("POST", "/api/memberships/[id]/password-link", "members", "Created a password set-up link", "staff", "member"),
+  r("PUT", "/api/memberships/[id]/password", "members", "Set a member's password", "staff", "member"),
+  r("PUT", "/api/memberships/[id]/email", "members", "Changed a member's email", "staff", "member"),
+  r("POST", "/api/memberships/delete", "members", "Deleted several members", "staff"),
   r("POST", "/api/profile/photo", "members", "Changed their profile photo", "member"),
 
   // Accounting

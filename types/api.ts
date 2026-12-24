@@ -171,6 +171,9 @@ export type TrackApplicationDto = {
 };
 export type TrackApplicationResponse = { application: TrackApplicationDto };
 
+/** Bulk delete: the members that were removed, as "Name · PNS ID". */
+export type DeleteMembersResponse = OkResponse & { deleted: string[] };
+
 /** Staff-created password set-up link for a member. */
 export type PasswordLinkResponse = OkResponse & { url: string; expiresInDays: number; emailed: boolean; emailable: boolean };
 

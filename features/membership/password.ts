@@ -98,6 +98,16 @@ export async function resetPassword(input: ResetPasswordInput): Promise<User> {
   return prisma.user.update({ where: { id: user.id }, data });
 }
 
+/**
+ * Staff: set a member's password for them, for members who have no working
+ * email to receive a link. Any reset link made earlier stops working.
+ */
+export async function setMemberPassword(memberId: number, password: string): Promise<void> {
+  const user = await prisma.user.findUnique({ where: { id: memberId }, select: { id: true } });
+  if (!user) throw ApiError.notFound("Member not found");
+  await prisma.user.update({ where: { id: memberId }, data: { password: await bcrypt.hash(password, BCRYPT_ROUNDS) } });
+}
+
 /** Staff: a 7-day set-up link to share with a member (e.g. by WhatsApp), optionally emailed too. */
 export async function createPasswordSetupLink(
   memberId: number,

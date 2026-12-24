@@ -170,6 +170,32 @@ export async function deleteMember(id: number): Promise<void> {
   await prisma.user.delete({ where: { id } });
 }
 
+/** Delete several members; returns who was deleted, for the activity log. */
+export async function deleteMembers(ids: number[]): Promise<string[]> {
+  const found = await prisma.user.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, ownerNameEnglish: true, pnsId: true, applicationRef: true },
+  });
+  await prisma.user.deleteMany({ where: { id: { in: found.map(u => u.id) } } });
+  return found.map(u => [u.ownerNameEnglish, u.pnsId || u.applicationRef].filter(Boolean).join(" · "));
+}
+
+/**
+ * Staff: change the email a member logs in with. Unlike an import, this never
+ * leaves two members on one email: the point of the change is a working login.
+ */
+export async function updateMemberEmail(id: number, email: string): Promise<User> {
+  await getMemberById(id);
+  if (!isSharedApplicationEmail(email)) {
+    const other = await prisma.user.findFirst({
+      where: { email, id: { not: id } },
+      select: { ownerNameEnglish: true, pnsId: true, applicationRef: true },
+    });
+    if (other) throw ApiError.conflict(`This email is already used by ${other.ownerNameEnglish} (${other.pnsId || other.applicationRef}).`);
+  }
+  return prisma.user.update({ where: { id }, data: memberEmail(email) });
+}
+
 export async function getMembershipStats(): Promise<MembershipStats> {
   const groups = await prisma.user.groupBy({ by: ["status"], _count: { _all: true } });
   const count = (status: User["status"]) => groups.find(g => g.status === status)?._count._all ?? 0;

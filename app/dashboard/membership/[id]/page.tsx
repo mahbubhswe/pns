@@ -32,10 +32,12 @@ import OpenInNewRounded from "@mui/icons-material/OpenInNewRounded";
 import DescriptionRounded from "@mui/icons-material/DescriptionRounded";
 import LoginRounded from "@mui/icons-material/LoginRounded";
 import KeyRounded from "@mui/icons-material/KeyRounded";
+import PasswordRounded from "@mui/icons-material/PasswordRounded";
+import AlternateEmailRounded from "@mui/icons-material/AlternateEmailRounded";
 import MoreHorizRounded from "@mui/icons-material/MoreHorizRounded";
 import PageGate from "@/components/dashboard/PageGate";
 import { PageHeader, StatusChip } from "@/components/dashboard/ui";
-import { apiDelete, apiPatch, apiPost, apiPostForm, errorMessage, getJSON } from "@/lib/api";
+import { apiDelete, apiPatch, apiPost, apiPostForm, apiPut, errorMessage, getJSON } from "@/lib/api";
 import { shrinkImage } from "@/components/register/shrink";
 import { useAdmin } from "@/lib/useAdmin";
 import { loginAsMember } from "@/lib/impersonate";
@@ -149,6 +151,55 @@ export default function MemberDetailPage() {
     }
   }
 
+  /** Change the email the member logs in with (e.g. it was shared, or never worked). */
+  async function changeEmail() {
+    if (!p) return;
+    const placeholder = /^imported\+.*@example\.com$/i.test(p.email);
+    const ask = await Swal.fire({
+      title: "Login email",
+      text: `${p.ownerNameEnglish} will log in with this email. Their password stays the same.`,
+      input: "email",
+      inputValue: placeholder ? "" : p.email,
+      inputPlaceholder: "name@example.com",
+      inputAttributes: { autocapitalize: "off", autocomplete: "off", "aria-label": "Login email" },
+      showCancelButton: true,
+      confirmButtonText: "Save",
+      confirmButtonColor: "#0F6E56",
+    });
+    const email = String(ask.value ?? "").trim().toLowerCase();
+    if (!ask.isConfirmed || !email || email === p.email) return;
+    try {
+      await apiPut(`/api/memberships/${id}/email`, { email });
+      await mutate();
+      Swal.fire({ icon: "success", title: "Email changed", timer: 1200, showConfirmButton: false });
+    } catch (e) {
+      Swal.fire({ icon: "error", title: "Not changed", text: errorMessage(e, "Could not change the email") });
+    }
+  }
+
+  /** Set the password for a member who has no working email to receive a link. */
+  async function setPassword() {
+    if (!p) return;
+    const ask = await Swal.fire({
+      title: "Set a password",
+      text: `Choose a password for ${p.ownerNameEnglish} and give it to them yourself. Their old password stops working.`,
+      input: "text",
+      inputPlaceholder: "At least 8 characters",
+      inputAttributes: { autocapitalize: "off", autocomplete: "off", spellcheck: "false", "aria-label": "New password" },
+      inputValidator: v => (v.length >= 8 ? null : "Use at least 8 characters"),
+      showCancelButton: true,
+      confirmButtonText: "Set password",
+      confirmButtonColor: "#0F6E56",
+    });
+    if (!ask.isConfirmed || !ask.value) return;
+    try {
+      await apiPut(`/api/memberships/${id}/password`, { password: ask.value });
+      Swal.fire({ icon: "success", title: "Password set", text: `${p.ownerNameEnglish} can now log in with ${[/^imported\+.*@example\.com$/i.test(p.email) ? null : p.email, p.applicationRef].filter(Boolean).join(" or ")} and this password.` });
+    } catch (e) {
+      Swal.fire({ icon: "error", title: "Not set", text: errorMessage(e, "Could not set the password") });
+    }
+  }
+
   async function onDelete() {
     const result = await Swal.fire({
       title: "Delete this member record?",
@@ -191,6 +242,32 @@ export default function MemberDetailPage() {
                       <KeyRounded fontSize="small" />
                     </ListItemIcon>
                     <ListItemText primary="Password set-up link" secondary="For a member who can't log in" />
+                  </MenuItem>
+                )}
+                {can("members.manage") && (
+                  <MenuItem
+                    onClick={() => {
+                      setMenuEl(null);
+                      setPassword();
+                    }}
+                  >
+                    <ListItemIcon>
+                      <PasswordRounded fontSize="small" />
+                    </ListItemIcon>
+                    <ListItemText primary="Set a password" secondary="For a member without a working email" />
+                  </MenuItem>
+                )}
+                {can("members.manage") && (
+                  <MenuItem
+                    onClick={() => {
+                      setMenuEl(null);
+                      changeEmail();
+                    }}
+                  >
+                    <ListItemIcon>
+                      <AlternateEmailRounded fontSize="small" />
+                    </ListItemIcon>
+                    <ListItemText primary="Change login email" secondary="Replace a shared or wrong email" />
                   </MenuItem>
                 )}
                 {canImpersonate && (

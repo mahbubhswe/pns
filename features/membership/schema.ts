@@ -115,6 +115,21 @@ export const passwordLinkSchema = z.object({
 });
 export type PasswordLinkInput = z.infer<typeof passwordLinkSchema>;
 
+/** Staff: change the email a member logs in with. */
+export const memberEmailSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Enter a valid email").max(200),
+});
+
+/** Staff: set a member's password for them (members without a working email). */
+export const memberPasswordSchema = z.object({
+  password: z.string().min(8, "Password must be at least 8 characters").max(200),
+});
+
+/** Staff: delete several member records at once. */
+export const deleteMembersSchema = z.object({
+  ids: z.array(z.number().int().positive()).min(1, "Select at least one member").max(500, "Delete at most 500 members at a time"),
+});
+
 /** Which document a staff upload replaces. */
 export const memberDocumentSchema = z.object({ kind: z.enum(["photo", "proof", "nid", "noc"] as const satisfies readonly MemberDocumentKind[]) });
 

@@ -13,6 +13,7 @@ import {
   Button,
   ButtonBase,
   Card,
+  Checkbox,
   Chip,
   Divider,
   IconButton,
@@ -39,9 +40,12 @@ import MoreHorizRounded from "@mui/icons-material/MoreHorizRounded";
 import EventRounded from "@mui/icons-material/EventRounded";
 import ChevronRightRounded from "@mui/icons-material/ChevronRightRounded";
 import PersonSearchRounded from "@mui/icons-material/PersonSearchRounded";
+import ChecklistRounded from "@mui/icons-material/ChecklistRounded";
+import DeleteOutlineRounded from "@mui/icons-material/DeleteOutlineRounded";
 import SortByAlphaRounded from "@mui/icons-material/SortByAlphaRounded";
 import ScheduleRounded from "@mui/icons-material/ScheduleRounded";
 import { EmptyState, PageHeader, StatusChip } from "@/components/dashboard/ui";
+import { ListScroll } from "@/components/dashboard/list";
 import { useAdmin } from "@/lib/useAdmin";
 import { loginAsMember } from "@/lib/impersonate";
 import { initials, photoSrc } from "@/lib/format";
@@ -57,7 +61,7 @@ import PhotoLibraryRounded from "@mui/icons-material/PhotoLibraryRounded";
 import Swal from "sweetalert2";
 import { useXlsx } from "@/lib/useXlsx";
 import dayjs from "dayjs";
-import type { ImportMembersResponse, MemberDto as Member, MembersListResponse as MembersResp } from "@/types/api";
+import type { DeleteMembersResponse, ImportMembersResponse, MemberDto as Member, MembersListResponse as MembersResp } from "@/types/api";
 
 /** Columns of the member import template, in order. */
 const IMPORT_COLUMNS: Array<{ key: string; header: string; example: string; aliases: string[] }> = [
@@ -373,6 +377,58 @@ function MembershipView() {
   const open = (m: Member) => router.push(`/dashboard/membership/${m.id}`);
   const canImpersonate = can("members.impersonate") && !admin?.impersonatedBy;
 
+  // Select mode (members.delete only): rows are ticked instead of opened.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const toggle = (id: number) =>
+    setSelected(prev => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const stopSelecting = () => {
+    setSelecting(false);
+    setSelected(new Set());
+  };
+  const allPicked = rows.length > 0 && rows.every(r => selected.has(r.id));
+
+  /** Delete the ticked members, after the user types DELETE: it cannot be undone. */
+  async function deleteSelected() {
+    const picked = allRows.filter(r => selected.has(r.id));
+    if (!picked.length) return;
+    const esc = (v: string) => v.replace(/</g, "&lt;");
+    const ask = await Swal.fire({
+      icon: "warning",
+      title: `Delete ${picked.length} member${picked.length === 1 ? "" : "s"}?`,
+      html: `<ul style="text-align:left;max-height:160px;overflow:auto;font-size:14px;margin:0 0 12px">${picked
+        .slice(0, 60)
+        .map(m => `<li>${esc(m.ownerNameEnglish)} <span style="color:#5B6B64">${esc(m.pnsId || m.applicationRef || "")}</span></li>`)
+        .join("")}${picked.length > 60 ? `<li>and ${picked.length - 60} more</li>` : ""}</ul>This cannot be undone. Type <b>DELETE</b> to confirm.`,
+      input: "text",
+      inputAttributes: { autocapitalize: "characters", "aria-label": "Type DELETE to confirm" },
+      inputValidator: v => (v.trim().toUpperCase() === "DELETE" ? null : "Type DELETE to confirm"),
+      showCancelButton: true,
+      confirmButtonText: "Delete",
+      confirmButtonColor: "#D23B3B",
+    });
+    if (!ask.isConfirmed) return;
+    try {
+      let done = 0;
+      const ids = picked.map(m => m.id);
+      // The API takes 500 at a time.
+      for (let i = 0; i < ids.length; i += 500) {
+        const res = await postJSON<DeleteMembersResponse>("/api/memberships/delete", { ids: ids.slice(i, i + 500) });
+        done += res.deleted.length;
+      }
+      stopSelecting();
+      await mutate();
+      Swal.fire({ icon: "success", title: `${done} member${done === 1 ? "" : "s"} deleted`, timer: 1500, showConfirmButton: false });
+    } catch (e) {
+      await mutate();
+      Swal.fire({ icon: "error", title: "Failed", text: errorMessage(e, "Could not delete the members.") });
+    }
+  }
+
   /**
    * Import from the template. The sheet may name each member's documents
    * (proof, photo, NID); those files are picked together with the sheet and
@@ -572,6 +628,21 @@ function MembershipView() {
                   />
                 </MenuItem>
               )}
+              {can("members.delete") && <Divider />}
+              {can("members.delete") && (
+                <MenuItem
+                  disabled={!rows.length}
+                  onClick={() => {
+                    setMoreEl(null);
+                    setSelecting(true);
+                  }}
+                >
+                  <ListItemIcon>
+                    <ChecklistRounded fontSize="small" />
+                  </ListItemIcon>
+                  <ListItemText primary="Select members to delete" secondary="For duplicates or test entries" />
+                </MenuItem>
+              )}
             </Menu>
           </>
         }
@@ -714,6 +785,26 @@ function MembershipView() {
             />
           </Stack>
         )}
+        {selecting && (
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ px: 1, py: 0.75, borderTop: 1, borderColor: "divider", bgcolor: alpha(theme.palette.error.main, 0.05) }}>
+            <Checkbox
+              size="small"
+              checked={allPicked}
+              indeterminate={!allPicked && selected.size > 0}
+              onChange={() => setSelected(allPicked ? new Set() : new Set(rows.map(r => r.id)))}
+              inputProps={{ "aria-label": `Select all ${rows.length} in this list` }}
+            />
+            <Typography variant="body2" sx={{ fontWeight: 700, flex: 1, minWidth: 120 }}>
+              {selected.size ? `${selected.size} selected` : `Tick the members to delete, or all ${rows.length} in this list`}
+            </Typography>
+            <Button size="small" color="error" variant="contained" disableElevation startIcon={<DeleteOutlineRounded />} disabled={!selected.size} onClick={deleteSelected}>
+              Delete
+            </Button>
+            <Button size="small" color="inherit" onClick={stopSelecting}>
+              Done
+            </Button>
+          </Stack>
+        )}
         <Divider />
 
         {isLoading ? (
@@ -743,6 +834,7 @@ function MembershipView() {
             }
           />
         ) : (
+          <ListScroll>
           <Stack divider={<Divider sx={{ ml: { xs: 2, md: 9 } }} />}>
             {shown.map(m => {
                       const when = appliedLabel(m.joinedAt);
@@ -750,8 +842,9 @@ function MembershipView() {
                       return (
                         <Box
                           key={m.id}
-                          onClick={() => open(m)}
+                          onClick={() => (selecting ? toggle(m.id) : open(m))}
                           sx={{
+                            ...(selecting && selected.has(m.id) && { bgcolor: alpha(theme.palette.error.main, 0.06) }),
                             display: "flex",
                             alignItems: "center",
                             gap: { xs: 1.5, md: 2 },
@@ -765,6 +858,9 @@ function MembershipView() {
                             "&:hover .row-go": { transform: "translateX(3px)", color: "primary.main" },
                           }}
                         >
+                          {selecting && (
+                            <Checkbox size="small" checked={selected.has(m.id)} onClick={e => e.stopPropagation()} onChange={() => toggle(m.id)} sx={{ p: 0.5, ml: -0.5 }} inputProps={{ "aria-label": `Select ${m.ownerNameEnglish}` }} />
+                          )}
                           {/* photo with a ring in the group's colour */}
                           <Box sx={{ p: "2px", borderRadius: "50%", border: `2px solid ${STATUS_COLOR[m.status]}`, flexShrink: 0 }}>
                             <Avatar src={photoSrc(m.ownerPhoto)} sx={{ width: 36, height: 36, fontSize: 13, fontWeight: 700, bgcolor: alpha(theme.palette.primary.main, 0.12), color: "primary.main" }}>
@@ -777,7 +873,7 @@ function MembershipView() {
                               <Typography
                                 component={Link}
                                 href={`/dashboard/membership/${m.id}`}
-                                onClick={(e: React.MouseEvent) => e.stopPropagation()}
+                                onClick={(e: React.MouseEvent) => (selecting ? e.preventDefault() : e.stopPropagation())}
                                 sx={{ fontWeight: 700, fontSize: 15, color: "text.primary", textDecoration: "none", "&:hover": { color: "primary.main" } }}
                                 noWrap
                               >
@@ -848,6 +944,7 @@ function MembershipView() {
                       );
             })}
           </Stack>
+          </ListScroll>
         )}
 
         {!isLoading && rows.length > 0 && (

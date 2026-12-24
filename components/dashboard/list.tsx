@@ -4,7 +4,7 @@
 // page: one card with a command row (segmented filter + search) on top, quiet
 // rows below and a count at the bottom. Shared by Posts, Committee, Documents
 // and Payment pages so they look and behave the same.
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import dayjs from "dayjs";
 import { Box, ButtonBase, Card, Divider, IconButton, InputAdornment, Skeleton, Stack, TextField, Typography } from "@mui/material";
@@ -311,8 +311,48 @@ export function ListRow({
 }
 
 /** Rows divided by hairlines that start after the leading picture. */
+/** Room kept under the rows for the footer and the page's bottom padding. */
+const BELOW_ROWS = 96;
+
+/**
+ * The rows scroll inside the card, so the command row above them stays in
+ * place and the page itself does not move. The height is measured, not a
+ * fixed calc(), because what sits above the list differs from page to page
+ * (a date chip, the "log in as" banner).
+ */
+export function ListScroll({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [max, setMax] = useState<number | null>(null);
+  useEffect(() => {
+    const measure = () => {
+      const el = ref.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      // Never shorter than a few rows: on a very short window the page scrolls a little instead.
+      setMax(Math.max(260, Math.floor(window.innerHeight - top - BELOW_ROWS)));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    const watch = new ResizeObserver(measure);
+    watch.observe(document.body);
+    return () => {
+      window.removeEventListener("resize", measure);
+      watch.disconnect();
+    };
+  }, []);
+  return (
+    <Box ref={ref} sx={{ maxHeight: max ?? undefined, overflowY: "auto", overscrollBehavior: "contain", "@media print": { maxHeight: "none", overflow: "visible" } }}>
+      {children}
+    </Box>
+  );
+}
+
 export function ListRows({ children }: { children: React.ReactNode }) {
-  return <Stack divider={<Divider sx={{ ml: { xs: 2, md: 9 } }} />}>{children}</Stack>;
+  return (
+    <ListScroll>
+      <Stack divider={<Divider sx={{ ml: { xs: 2, md: 9 } }} />}>{children}</Stack>
+    </ListScroll>
+  );
 }
 
 export function ListSkeleton({ rows = 5 }: { rows?: number }) {
