@@ -198,8 +198,14 @@ function parseJoined(value: string | number | undefined): Date | undefined {
   if (typeof value === "number" || /^\d+(\.\d+)?$/.test(text)) d = new Date(Math.round((Number(value) - 25569) * 86400 * 1000));
   else {
     const dmy = text.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
-    d = dmy ? new Date(Date.UTC(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]))) : new Date(text);
-    if (dmy && d.getUTCDate() !== Number(dmy[1])) return undefined; // e.g. 31/02
+    if (dmy) {
+      // Day first (dd/mm/yyyy), unless the second number cannot be a month:
+      // then the sheet wrote it US-style, e.g. 5/13/2025 is 13 May.
+      let [day, month] = [Number(dmy[1]), Number(dmy[2])];
+      if (month > 12 && day <= 12) [day, month] = [month, day];
+      d = new Date(Date.UTC(Number(dmy[3]), month - 1, day));
+      if (d.getUTCDate() !== day || d.getUTCMonth() !== month - 1) return undefined; // e.g. 31/02
+    } else d = new Date(text);
   }
   return Number.isNaN(d.getTime()) ? undefined : d;
 }
