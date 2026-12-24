@@ -2,7 +2,6 @@
 
 // Public "track my application": reference number + phone → status.
 import React, { useState } from "react";
-import { choosePayMethod } from "@/lib/payChoice";
 import Link from "next/link";
 import dayjs from "dayjs";
 import { Alert, Box, Button, Card, CircularProgress, Container, Stack, TextField, Typography } from "@mui/material";
@@ -56,9 +55,7 @@ function Result({ app, phone }: { app: TrackApplicationDto; phone: string }) {
     setPaying(true);
     setPayError("");
     try {
-      const how = await choosePayMethod(app.membershipFee);
-      if (!how) return setPaying(false);
-      const res = await apiPost<StartPaymentResponse>("/api/payments/start", { ref: app.ref, phone, ...how });
+      const res = await apiPost<StartPaymentResponse>("/api/payments/start", { ref: app.ref, phone });
       window.location.assign(res.paymentUrl);
     } catch (err) {
       setPayError(errorMessage(err, "Could not open the payment page."));

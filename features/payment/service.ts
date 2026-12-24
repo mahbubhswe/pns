@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import type { User } from "@/lib/generated/prisma";
 import { ApiError } from "@/lib/server/http/errors";
 import { logger } from "@/lib/server/logger";
-import { chargeFor, getActiveGateway, getGatewayConfig, isTestTran, tranMark } from "./gateway";
+import { getActiveGateway, getGatewayConfig, isTestTran, tranMark } from "./gateway";
 import { recordOnlineIncome } from "@/features/accounting/service";
 import { createCheckout, validatePayment, type ValidatedPayment } from "./moneybag";
 import type { StartPaymentInput } from "./schema";
@@ -18,21 +18,19 @@ function newTranId(userId: number, mark: string): string {
 }
 
 /** Create a checkout session for an unpaid application; returns the gateway URL. */
-export async function startPayment(user: User, origin: string, siteName: string, methodId?: string | null): Promise<string> {
+export async function startPayment(user: User, origin: string, siteName: string): Promise<string> {
   if (user.paymentStatus === "PAID") throw ApiError.badRequest("This application is already paid.");
   const gw = await getActiveGateway();
   if (!gw) throw ApiError.badRequest("Online payment is not available right now. Please try again later.");
 
-  // The gateway's charge for the chosen way of paying goes on top; the fee itself is what the society receives.
-  const { charge } = chargeFor(gw, user.membershipFee, methodId);
   const tranId = newTranId(user.id, tranMark(gw));
-  await prisma.user.update({ where: { id: user.id }, data: { paymentTranId: tranId, paymentMethod: "ONLINE", paymentCharge: charge } });
+  await prisma.user.update({ where: { id: user.id }, data: { paymentTranId: tranId, paymentMethod: "ONLINE" } });
 
   const cb = `${origin}/api/payments/moneybag`;
   const o = `?o=${encodeURIComponent(tranId)}`;
   return createCheckout(gw, {
     tranId,
-    amount: user.membershipFee + charge,
+    amount: user.membershipFee,
     productName: `${siteName} membership (${user.membershipType === "ASSOCIATE" ? "Associate" : "General"})`,
     customer: { name: user.ownerNameEnglish, email: user.email, phone: user.contactNumber, address: user.presentAddress },
     urls: { success: `${cb}/success${o}`, fail: `${cb}/fail${o}`, cancel: `${cb}/cancel${o}`, ipn: `${cb}/ipn${o}` },
@@ -77,8 +75,8 @@ export async function confirmPayment(v: ValidatedPayment | null): Promise<Paymen
     return { user: null, paid: false, newlyPaid: false };
   }
   if (user.paymentStatus === "PAID") return { user, paid: true, newlyPaid: false };
-  if (v.currency !== "BDT" || v.amount + 0.001 < user.membershipFee + user.paymentCharge) {
-    logger.warn("Payment amount mismatch", { userId: user.id, amount: v.amount, expected: user.membershipFee + user.paymentCharge, currency: v.currency });
+  if (v.currency !== "BDT" || v.amount + 0.001 < user.membershipFee) {
+    logger.warn("Payment amount mismatch", { userId: user.id, amount: v.amount, fee: user.membershipFee, currency: v.currency });
     return { user, paid: false, newlyPaid: false };
   }
   if (v.riskLevel === "1") logger.warn("Gateway flagged this payment as risky; check it before approving", { userId: user.id, tranId: v.tranId });
@@ -102,9 +100,6 @@ export async function markPaymentFailed(tranId: string | null): Promise<User | n
   }
   return user;
 }
-
-/** For a voucher: the books hold the price; the gateway charge was paid on top by the payer. */
-export const chargeNote = (charge: number) => (charge > 0 ? ` Gateway charge BDT ${charge} paid by the payer on top.` : "");
 
 /** Record every online membership fee that is paid but not in the books yet. */
 export async function bookUnrecordedMembershipFees(): Promise<number> {
@@ -136,7 +131,7 @@ export async function bookMembershipFee(user: User): Promise<string | null> {
       amount: user.membershipFee,
       partyName: user.ownerNameEnglish,
       reference: user.paymentTranId,
-      description: `Membership fee, paid online${user.paymentChannel ? ` (${user.paymentChannel})` : ""}. ${user.applicationRef ?? ""}${chargeNote(user.paymentCharge)}`.trim(),
+      description: `Membership fee, paid online${user.paymentChannel ? ` (${user.paymentChannel})` : ""}. ${user.applicationRef ?? ""}`.trim(),
       memberId: user.id,
     });
   } catch (err) {

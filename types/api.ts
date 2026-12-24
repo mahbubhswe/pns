@@ -19,7 +19,6 @@ import type { SiteSettings } from "@/lib/shared/settings";
 import type { PayField, PayOption, PayPageClosedReason } from "@/lib/shared/paypage";
 import type { CardData, CardTemplateShape } from "@/lib/shared/card";
 import type { PostAudience } from "@/lib/shared/posts";
-import type { PayMethod } from "@/lib/shared/charge";
 
 // ---------------------------------------------------------------------------
 // Generic envelopes
@@ -130,12 +129,7 @@ export type GatewaySettingsDto = {
   incomeAccountId: number | null;
   /** Income head for membership fees; null = "Membership Fee". */
   incomeHeadId: number | null;
-  /** Ways of paying with the gateway's percentage for each; the payer pays it on top. Empty = no charge added. */
-  methods: PayMethod[];
 };
-/** What a payer chooses from before going to the gateway: the total is all they see. */
-export type PayChoice = { id: string; label: string; total: number };
-export type PayChoicesResponse = { choices: PayChoice[] };
 export type GatewaySettingsResponse = { gateway: GatewaySettingsDto; /** Earlier online payments just added to the accounts by this save. */ caughtUp?: number };
 
 /** Email (SMTP) settings as shown to admins (the password is never sent). */

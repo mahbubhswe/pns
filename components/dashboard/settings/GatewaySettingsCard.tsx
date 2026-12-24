@@ -4,11 +4,8 @@
 // "Save settings"); the key is write-only and never shown again.
 import React, { useEffect, useState } from "react";
 import useSWR from "swr";
-import { Alert, Button, Card, CardContent, CardHeader, Chip, CircularProgress, FormControlLabel, IconButton, InputAdornment, MenuItem, Stack, Switch, TextField, Typography } from "@mui/material";
+import { Alert, Button, Card, CardContent, CardHeader, Chip, CircularProgress, FormControlLabel, MenuItem, Stack, Switch, TextField } from "@mui/material";
 import SaveIcon from "@mui/icons-material/Save";
-import AddRounded from "@mui/icons-material/AddRounded";
-import DeleteOutlineRounded from "@mui/icons-material/DeleteOutlineRounded";
-import { PAY_METHOD_LIMITS, totalWithCharge } from "@/lib/shared/charge";
 import { apiGet, apiPut, errorMessage } from "@/lib/api";
 import type { FundAccountsResponse, GatewaySettingsDto, GatewaySettingsResponse, LedgerHeadsResponse } from "@/types/api";
 
@@ -21,10 +18,7 @@ export default function GatewaySettingsCard({ onSaved, onError }: { onSaved: (ms
     liveUrl: "",
     incomeAccountId: null,
     incomeHeadId: null,
-    methods: [],
   });
-  // Rates are typed as text ("2.3") and turned into numbers on save.
-  const [rates, setRates] = useState<Record<string, string>>({});
   // Lists for the bookkeeping choice; empty when this user can't see the accounts.
   const { data: accountData } = useSWR<FundAccountsResponse>("/api/accounting/accounts", apiGet, { shouldRetryOnError: false });
   const { data: headData } = useSWR<LedgerHeadsResponse>("/api/accounting/heads", apiGet, { shouldRetryOnError: false });
@@ -34,25 +28,14 @@ export default function GatewaySettingsCard({ onSaved, onError }: { onSaved: (ms
   const g = data?.gateway;
 
   useEffect(() => {
-    if (g) setForm({ enabled: g.enabled, sandbox: g.sandbox, apiKey: "", liveUrl: g.liveUrl, incomeAccountId: g.incomeAccountId, incomeHeadId: g.incomeHeadId, methods: g.methods });
-    if (g) setRates(Object.fromEntries(g.methods.map(m => [m.id, String(m.rate)])));
+    if (g) setForm({ enabled: g.enabled, sandbox: g.sandbox, apiKey: "", liveUrl: g.liveUrl, incomeAccountId: g.incomeAccountId, incomeHeadId: g.incomeHeadId });
   }, [g]);
 
-  const rateOf = (id: string) => Number(rates[id] ?? "");
-  const badRate = (id: string) => !(rateOf(id) >= 0 && rateOf(id) <= PAY_METHOD_LIMITS.maxRate) || (rates[id] ?? "").trim() === "";
-  const addMethod = () => {
-    const id = `m${Date.now().toString(36)}`;
-    setForm(f => ({ ...f, methods: [...f.methods, { id, label: "", rate: 0 }] }));
-    setRates(r => ({ ...r, [id]: "" }));
-  };
-
   async function save() {
-    if (form.methods.some(m => !m.label.trim() || badRate(m.id))) return onError(`Give every payment method a name and a charge from 0 to ${PAY_METHOD_LIMITS.maxRate}%.`);
     setSaving(true);
     try {
       const res = await apiPut<GatewaySettingsResponse>("/api/admin/payment-gateway", {
         ...form,
-        methods: form.methods.map(m => ({ ...m, label: m.label.trim(), rate: rateOf(m.id) })),
         apiKey: form.apiKey || undefined,
       });
       await mutate(res, { revalidate: false });
@@ -153,48 +136,6 @@ export default function GatewaySettingsCard({ onSaved, onError }: { onSaved: (ms
                   </MenuItem>
                 ))}
               </TextField>
-            </Stack>
-            <Stack spacing={1.5}>
-              <div>
-                <Typography variant="subtitle2">Gateway charge, paid by the payer</Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Add each way of paying with the percentage Moneybag keeps for it. The payer chooses one and sees only the total; you receive the full price. Leave empty to add nothing.
-                </Typography>
-              </div>
-              {form.methods.map(m => (
-                <Stack key={m.id} direction="row" spacing={1.5} alignItems="flex-start">
-                  <TextField
-                    size="small"
-                    label="Payment method"
-                    placeholder="bKash, Nagad, Rocket"
-                    value={m.label}
-                    onChange={e => setForm(f => ({ ...f, methods: f.methods.map(x => (x.id === m.id ? { ...x, label: e.target.value } : x)) }))}
-                    inputProps={{ maxLength: 40 }}
-                    sx={{ flex: 1 }}
-                  />
-                  <TextField
-                    size="small"
-                    label="Charge"
-                    value={rates[m.id] ?? ""}
-                    onChange={e => setRates(r => ({ ...r, [m.id]: e.target.value.replace(/[^0-9.]/g, "") }))}
-                    error={(rates[m.id] ?? "") !== "" && badRate(m.id)}
-                    helperText={badRate(m.id) ? " " : `BDT 1,000 becomes ${totalWithCharge(1000, rateOf(m.id)).toLocaleString("en-IN")}`}
-                    inputProps={{ inputMode: "decimal" }}
-                    InputProps={{ endAdornment: <InputAdornment position="end">%</InputAdornment> }}
-                    sx={{ width: 190 }}
-                  />
-                  <IconButton aria-label={`Remove ${m.label || "payment method"}`} onClick={() => setForm(f => ({ ...f, methods: f.methods.filter(x => x.id !== m.id) }))}>
-                    <DeleteOutlineRounded />
-                  </IconButton>
-                </Stack>
-              ))}
-              {form.methods.length < PAY_METHOD_LIMITS.count && (
-                <div>
-                  <Button type="button" size="small" startIcon={<AddRounded />} onClick={addMethod}>
-                    Add a payment method
-                  </Button>
-                </div>
-              )}
             </Stack>
             <div>
               <Button type="button" variant="contained" startIcon={<SaveIcon />} onClick={save} disabled={saving}>

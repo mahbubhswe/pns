@@ -79,7 +79,5 @@ export const submitPayPageSchema = z.object({
     .min(1, "Choose what you are paying for")
     .max(PAY_PAGE_LIMITS.options),
   answers: z.record(z.string().max(40), z.string().trim().max(300)).default({}),
-  /** The way of paying chosen by the payer (an id from the gateway settings). */
-  method: z.string().trim().max(24).optional(),
 });
 export type SubmitPayPageInput = z.infer<typeof submitPayPageSchema>;
