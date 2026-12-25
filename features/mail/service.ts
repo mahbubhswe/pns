@@ -4,11 +4,12 @@ import { decryptSecret, encryptSecret } from "@/lib/server/crypto";
 import { ApiError } from "@/lib/server/http/errors";
 import { logger } from "@/lib/server/logger";
 import { MAIL_SETTING_KEY, getMailConfig, hasEnvMail, readStoredMail, type StoredMail } from "@/lib/server/mail/config";
-import { deliver } from "@/lib/server/mail/mailer";
+import { deliver, transportFor } from "@/lib/server/mail/mailer";
+import { isRelaySecret, type RelayAnswer } from "@/lib/server/mail/relay";
 import { randomBytes } from "crypto";
 import { GmailError, exchangeGmailCode, gmailConsentUrl, readStoredGmail, writeStoredGmail } from "@/lib/server/mail/gmail";
 import type { MailSettingsDto } from "@/types/api";
-import type { ConnectGmailInput, UpdateMailInput } from "./schema";
+import type { ConnectGmailInput, RelayMailInput, UpdateMailInput } from "./schema";
 
 export async function getMailSettings(): Promise<MailSettingsDto> {
   const s = await readStoredMail();
@@ -119,10 +120,40 @@ export async function disconnectGmail(updatedById: number): Promise<MailSettings
   return getMailSettings();
 }
 
+// ---------------------------------------------------------------------------
+// Relay (this app on a host whose SMTP ports are open, sending for one that is blocked)
+
+/** Only a site that holds this relay's secret may use it. */
+export function assertRelayCaller(secret: string | null): void {
+  if (!isRelaySecret(secret)) throw ApiError.unauthorized("Not allowed.");
+}
+
+/** Pass one message on to the mail server. The failure goes back as nodemailer reported it, never as a thrown error. */
+export async function relayMail(input: RelayMailInput): Promise<RelayAnswer> {
+  try {
+    await transportFor({ source: "dashboard", ...input.smtp, from: input.mail.from }).sendMail({
+      from: input.mail.from,
+      to: input.mail.to,
+      subject: input.mail.subject,
+      html: input.mail.html,
+      text: input.mail.text,
+      attachments: input.mail.attachments.map(a => ({ filename: a.filename, content: Buffer.from(a.contentBase64, "base64"), contentType: a.contentType })),
+    });
+    return { ok: true };
+  } catch (err) {
+    const e = err as { code?: string; responseCode?: number; message?: string };
+    logger.error("Relayed email failed", { code: e.code, responseCode: e.responseCode });
+    return { ok: false, code: e.code, responseCode: e.responseCode, message: "The mail server did not take the message." };
+  }
+}
+
 /** A short reason an administrator can act on, from an SMTP error. */
 function explain(err: unknown): string {
   if (err instanceof GmailError) return err.reconnect ? "Gmail no longer accepts the saved permission. Connect Gmail again." : err.message;
   const e = err as { code?: string; responseCode?: number; message?: string };
+  if (e.code === "ERELAYSIZE") return e.message ?? "The email is too large.";
+  if (e.code === "ERELAYAUTH") return "The mail relay did not accept this site. Check MAIL_RELAY_SECRET on both sides.";
+  if (e.code === "ERELAY") return "The mail relay could not be reached. Check that the relay site is up.";
   if (e.code === "EAUTH" || e.responseCode === 535) return "The mail server rejected the username or password. For Gmail, use an app password, not your normal password.";
   if (e.code === "ENOTFOUND" || e.code === "EDNS") return "The server name could not be found. Check the SMTP server.";
   if (e.code === "ETIMEDOUT" || e.code === "ECONNECTION" || e.code === "ECONNREFUSED" || e.code === "ESOCKET") {

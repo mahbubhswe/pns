@@ -3,6 +3,7 @@ import { logger } from "@/lib/server/logger";
 import type Mail from "nodemailer/lib/mailer";
 import { getMailConfig, type MailConfig } from "./config";
 import { sendViaGmail } from "./gmail";
+import { relayTarget, sendViaRelay } from "./relay";
 
 export type MailAttachment = {
   filename: string;
@@ -39,7 +40,10 @@ export function transportFor(c: MailConfig): Transporter {
 
 /** Hand one message to whatever is set up: the connected Gmail account, or the SMTP server. */
 export async function deliver(config: MailConfig, mail: Mail.Options): Promise<void> {
+  const relay = relayTarget();
   if (config.gmail) await sendViaGmail(config.gmail, mail);
+  // This host cannot reach the mail server itself: a relay passes the message on.
+  else if (relay) await sendViaRelay(relay, { host: config.host, port: config.port, secure: config.secure, user: config.user, pass: config.pass }, mail);
   else await transportFor(config).sendMail(mail);
 }
 
