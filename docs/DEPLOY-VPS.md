@@ -74,19 +74,24 @@ chmod 600 admin-initial.txt            # read it once, change the password after
 ## Backups
 
 **Copy off the server:** `npm run backup` runs the server backup now and
-downloads the database dump and the uploaded files into `backups/server/` on
-this PC. The nightly copies live on the same server as the site, so run this
+downloads the newest database dump and the uploaded files that are not on this
+PC yet into `backups/server/`. The nightly copies live on the same server as the site, so run this
 regularly (e.g. weekly) and before anything risky.
 
-`backup.sh` writes `backups/pns-<date>.dump` (pg_dump custom format) and
-`backups/files-<date>.tar.gz` (uploads and personal documents) and keeps 14
-days. Copy them off the server regularly.
+`backup.sh` writes `backups/pns-<date>.dump` (pg_dump custom format, 14 days
+kept) and keeps ONE copy of the uploads and personal documents in
+`backups/files/`. Uploaded files never change, so each run only adds the files
+that are not in the copy yet; nothing in the copy is overwritten or deleted,
+so a file removed or damaged on the site stays whole there. Each run checks
+that every file on the site is in the copy and writes one line to
+`backups/backup.log`; a `WARNING` there means files on the site no longer match
+their copy. It refuses to run with under 3 GB free.
 
 Restore into an empty database:
 
 ```bash
 docker exec -i pns-db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' < backups/pns-DATE.dump
-docker exec -i pns-app tar -C /app -xzf - < backups/files-DATE.tar.gz
+tar -C backups/files -cf - public/uploads storage/private | docker exec -i pns-app tar -C /app -xf -
 ```
 
 ## Useful commands (in ~/pns)
