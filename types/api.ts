@@ -145,10 +145,13 @@ export type MailSettingsDto = {
   /** A password is saved but can't be read (JWT_SECRET changed): enter it again. */
   passwordUnreadable: boolean;
   /** What email is sent with right now. */
-  activeSource: "dashboard" | "environment" | "none";
+  activeSource: "gmail" | "dashboard" | "environment" | "none";
   /** The server has its own SMTP settings to fall back on. */
   hasServerDefault: boolean;
+  /** A Gmail account connected through Google (used instead of the SMTP account while connected). */
+  gmail: { clientId: string; hasSecret: boolean; connected: boolean; email: string };
 };
+export type ConnectGmailResponse = { url: string };
 export type MailSettingsResponse = { mail: MailSettingsDto };
 export type TestMailResponse = OkResponse & { source: "dashboard" | "environment" };
 export type StartPaymentResponse = { paymentUrl: string };

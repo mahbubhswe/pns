@@ -1,6 +1,8 @@
 import nodemailer, { type Transporter } from "nodemailer";
 import { logger } from "@/lib/server/logger";
+import type Mail from "nodemailer/lib/mailer";
 import { getMailConfig, type MailConfig } from "./config";
+import { sendViaGmail } from "./gmail";
 
 export type MailAttachment = {
   filename: string;
@@ -35,6 +37,12 @@ export function transportFor(c: MailConfig): Transporter {
   return transport;
 }
 
+/** Hand one message to whatever is set up: the connected Gmail account, or the SMTP server. */
+export async function deliver(config: MailConfig, mail: Mail.Options): Promise<void> {
+  if (config.gmail) await sendViaGmail(config.gmail, mail);
+  else await transportFor(config).sendMail(mail);
+}
+
 /** True when email can be sent (dashboard settings or SMTP_* variables). */
 export async function isMailConfigured(): Promise<boolean> {
   return (await getMailConfig()) !== null;
@@ -51,7 +59,7 @@ export async function sendMail(message: MailMessage): Promise<{ sent: boolean }>
     return { sent: false };
   }
 
-  await transportFor(config).sendMail({
+  await deliver(config, {
     from: config.from,
     to: message.to,
     subject: message.subject,
