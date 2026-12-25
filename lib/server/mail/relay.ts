@@ -14,7 +14,7 @@ export type RelayMail = {
   text?: string;
   attachments?: Array<{ filename: string; contentBase64: string; contentType?: string }>;
 };
-export type RelayAnswer = { ok: boolean; code?: string; responseCode?: number; message?: string };
+export type RelayAnswer = { ok: boolean; code?: string; responseCode?: number; /** The mail server's own reply line. */ response?: string; message?: string };
 
 /** Vercel refuses request bodies over about 4.5 MB. */
 const MAX_BODY_BYTES = 4_000_000;
@@ -59,5 +59,5 @@ export async function sendViaRelay(target: { url: string; secret: string }, smtp
   if (res.ok && answer?.ok) return;
   // A refusal by the relay itself (not by the mail server) has its own codes.
   if (!res.ok) throw Object.assign(new Error(`The mail relay answered ${res.status}`), { code: res.status === 401 ? "ERELAYAUTH" : "ERELAY" });
-  throw Object.assign(new Error(answer?.message ?? "The mail server did not take the message."), { code: answer?.code, responseCode: answer?.responseCode });
+  throw Object.assign(new Error(answer?.message ?? "The mail server did not take the message."), { code: answer?.code, responseCode: answer?.responseCode, response: answer?.response });
 }

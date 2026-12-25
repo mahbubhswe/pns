@@ -51,6 +51,7 @@ module.exports = async function handler(req, res) {
   } catch (err) {
     // The mail server's own refusal goes back as it was reported, so the website can explain it.
     console.error("Relayed email failed", err && err.code, err && err.responseCode);
-    return res.status(200).json({ ok: false, code: err && err.code, responseCode: err && err.responseCode, message: "The mail server did not take the message." });
+    // `response` is the mail server's own reply line (a reason, never a credential).
+    return res.status(200).json({ ok: false, code: err && err.code, responseCode: err && err.responseCode, response: String((err && err.response) || "").slice(0, 300), message: "The mail server did not take the message." });
   }
 };

@@ -53,10 +53,15 @@ export async function updateMailSettings(input: UpdateMailInput, updatedById: nu
 
 /** A short reason an administrator can act on, from an SMTP error. */
 function explain(err: unknown): string {
-  const e = err as { code?: string; responseCode?: number; message?: string };
+  const e = err as { code?: string; responseCode?: number; message?: string; response?: string };
+  const reply = e.response ?? "";
   if (e.code === "ERELAYSIZE") return e.message ?? "The email is too large.";
   if (e.code === "ERELAYAUTH") return "The mail relay did not accept this site. Check MAIL_RELAY_SECRET on both sides.";
   if (e.code === "ERELAY") return "The mail relay could not be reached. Check that the relay site is up.";
+  // Gmail's own reasons for refusing a login, which need different fixes.
+  if (/5\.7\.9|application-specific password/i.test(reply)) return "Gmail wants an app password for this account. Create one in the Google account and enter it here.";
+  if (/5\.7\.14|web browser|WebLoginRequired/i.test(reply)) return "Google blocked this sign-in as unusual. Sign in to the Gmail account, confirm the security alert (\"Yes, it was me\"), then try again.";
+  if (/5\.7\.8|BadCredentials/i.test(reply)) return "Gmail did not accept this address with this app password. Check that the app password was created in this same Gmail account, and enter it again.";
   if (e.code === "EAUTH" || e.responseCode === 535) return "Gmail rejected the address or the app password. Use an app password, not the normal password.";
   if (e.code === "ENOTFOUND" || e.code === "EDNS") return "The mail server could not be found. Try again in a minute.";
   if (e.code === "ETIMEDOUT" || e.code === "ECONNECTION" || e.code === "ECONNREFUSED" || e.code === "ESOCKET") {
@@ -78,7 +83,7 @@ export async function sendTestMail(to: string, siteName: string): Promise<{ sour
       html: `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#12241D"><p>This is a test email from the <b>${siteName.replace(/[<>&]/g, "")}</b> website.</p><p>If you can read it, email is working.</p></div>`,
     });
   } catch (err) {
-    logger.error("Test email failed", { error: String(err) });
+    logger.error("Test email failed", { error: String(err), code: (err as { code?: string }).code, reply: String((err as { response?: string }).response ?? "").slice(0, 200) });
     throw ApiError.badRequest(explain(err));
   }
   return { source: config.source };
