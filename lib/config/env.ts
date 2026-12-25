@@ -40,11 +40,11 @@ const envSchema = z.object({
   SMTP_PASS: optionalString,
   SMTP_FROM: optionalString,
   /**
-   * For a host that blocks the SMTP ports: the address of this same app on a
-   * host that does not (…/api/mail/relay). Email is handed to it over HTTPS.
+   * For a host that blocks the SMTP ports: the address of the relay function
+   * (mail-relay/) on a host that does not. Email is handed to it over HTTPS.
    */
   MAIL_RELAY_URL: optionalString,
-  /** Shared by the sending site and the relay; the relay answers only to it. */
+  /** Shared by this site and the relay; the relay answers only to it. */
   MAIL_RELAY_SECRET: optionalString,
 
   BLOB_READ_WRITE_TOKEN: optionalString,

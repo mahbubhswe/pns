@@ -1,7 +1,7 @@
-// Sending through a relay: this same app on a host whose SMTP ports are open.
-// The sending site posts the message and the SMTP account over HTTPS; the
-// relay hands it to the mail server. Both hold MAIL_RELAY_SECRET.
-import { timingSafeEqual } from "crypto";
+// Sending through a relay: a small function on a host whose SMTP ports are
+// open (mail-relay/, deployed on its own). This site posts the message and the
+// SMTP account to it over HTTPS and it hands them to the mail server. Both
+// hold MAIL_RELAY_SECRET. Keep the request shape in step with mail-relay/api/relay.js.
 import type Mail from "nodemailer/lib/mailer";
 import { env } from "@/lib/config/env";
 
@@ -21,15 +21,6 @@ const MAX_BODY_BYTES = 4_000_000;
 
 /** The relay to send through, when this site is set up to use one. */
 export const relayTarget = () => (env.MAIL_RELAY_URL && env.MAIL_RELAY_SECRET ? { url: env.MAIL_RELAY_URL, secret: env.MAIL_RELAY_SECRET } : null);
-
-/** True when `given` is this relay's secret (and one is set at all). */
-export function isRelaySecret(given: string | null): boolean {
-  const own = env.MAIL_RELAY_SECRET;
-  if (!own || own.length < 32 || !given) return false;
-  const a = Buffer.from(given);
-  const b = Buffer.from(own);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
 
 const text = (v: unknown) => (typeof v === "string" ? v : undefined);
 

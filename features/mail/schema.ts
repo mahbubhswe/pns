@@ -22,20 +22,6 @@ export const connectGmailSchema = z.object({
 });
 export type ConnectGmailInput = z.infer<typeof connectGmailSchema>;
 
-/** What a sending site posts to the relay: the SMTP account and one message. */
-export const relayMailSchema = z.object({
-  smtp: z.object({ host: z.string().min(1).max(200), port: z.number().int().min(1).max(65535), secure: z.boolean(), user: z.string().min(1).max(200), pass: z.string().min(1).max(300) }),
-  mail: z.object({
-    from: z.string().min(3).max(300),
-    to: z.string().email().max(200),
-    subject: z.string().max(400),
-    html: z.string().max(500_000).optional(),
-    text: z.string().max(200_000).optional(),
-    attachments: z.array(z.object({ filename: z.string().min(1).max(200), contentBase64: z.string().max(5_000_000), contentType: z.string().max(120).optional() })).max(5).default([]),
-  }),
-});
-export type RelayMailInput = z.infer<typeof relayMailSchema>;
-
 export const testMailSchema = z.object({
   to: z.string().trim().email("Enter a valid email address"),
 });

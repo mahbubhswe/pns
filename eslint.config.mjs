@@ -10,6 +10,7 @@ export default defineConfig([
     "build/**",
     "coverage/**",
     "node_modules/**",
+    "mail-relay/**",
     "lib/generated/**",
     "public/**",
     "next-env.d.ts",

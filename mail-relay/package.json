@@ -1,0 +1,8 @@
+{
+  "name": "pns-mail-relay",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Passes email from the PNS website to an SMTP server, for hosts that block the SMTP ports.",
+  "engines": { "node": ">=20" },
+  "dependencies": { "nodemailer": "^7.0.10" }
+}
