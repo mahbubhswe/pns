@@ -94,8 +94,6 @@ export const ACTIVITY_RULES: ActivityRule[] = [
   r("PATCH", "/api/admin/settings", "settings", "Changed site settings", "staff"),
   r("PUT", "/api/admin/mail", "settings", "Changed the email settings", "staff"),
   r("POST", "/api/admin/mail/test", "settings", "Sent a test email", "staff"),
-  r("POST", "/api/admin/mail/gmail", "settings", "Started connecting a Gmail account", "staff"),
-  r("DELETE", "/api/admin/mail/gmail", "settings", "Disconnected the Gmail account", "staff"),
   r("PUT", "/api/admin/payment-gateway", "settings", "Changed the payment gateway settings", "staff"),
 
   // Staff & roles

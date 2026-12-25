@@ -4,7 +4,6 @@
 import { prisma } from "@/lib/prisma";
 import { env } from "@/lib/config/env";
 import { decryptSecret } from "@/lib/server/crypto";
-import { getGmailAuth, type GmailAuth } from "./gmail";
 
 export const MAIL_SETTING_KEY = "mail_smtp";
 /** Used when no server is given: an email address and an app password are enough for Gmail. */
@@ -30,8 +29,6 @@ export type MailConfig = {
   pass: string;
   /** Ready for the "from" header, e.g. `PNS <office@example.com>`. */
   from: string;
-  /** Set when a Gmail account is connected: mail goes through the Gmail API, not SMTP. */
-  gmail?: GmailAuth;
 };
 
 export async function readStoredMail(): Promise<StoredMail> {
@@ -68,10 +65,6 @@ export const hasEnvMail = () => envConfig() !== null;
 /** The settings mail is sent with right now, or null when email is not set up. */
 export async function getMailConfig(): Promise<MailConfig | null> {
   const s = await readStoredMail();
-  const named = (address: string) => (s.fromName ? `"${s.fromName.replace(/["\\]/g, "")}" <${address}>` : address);
-  // A connected Gmail account wins: it works where the SMTP ports are blocked.
-  const gmail = await getGmailAuth();
-  if (gmail) return { source: "dashboard", host: "gmail.googleapis.com", port: 443, secure: true, user: gmail.email, pass: "", from: named(gmail.email), gmail };
   const pass = s.passwordBox ? decryptSecret(s.passwordBox) : null;
   if (s.enabled && s.user && pass) {
     const address = s.fromEmail || s.user;
@@ -82,7 +75,7 @@ export async function getMailConfig(): Promise<MailConfig | null> {
       secure: s.secure,
       user: s.user,
       pass,
-      from: named(address),
+      from: s.fromName ? `"${s.fromName.replace(/["\\]/g, "")}" <${address}>` : address,
     };
   }
   return envConfig();
